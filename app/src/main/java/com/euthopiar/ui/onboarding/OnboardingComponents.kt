@@ -1,13 +1,10 @@
 package com.euthopiar.ui.onboarding
 
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -23,10 +20,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.ArrowForward
@@ -35,43 +30,44 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.animation.core.snap
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.offset
 import com.euthopiar.ui.components.tvFocusable
+import com.euthopiar.ui.theme.AppTypography
+import com.euthopiar.ui.theme.Dimens
+import com.euthopiar.ui.theme.EuthopiarColors
 import com.euthopiar.ui.theme.EuthopiarMotionTokens
-import com.euthopiar.ui.theme.pressable
-import com.euthopiar.ui.theme.AppFontFamily
+import com.euthopiar.ui.theme.EuthopiarRadii
 import com.euthopiar.ui.theme.LocalReduceMotion
+import com.euthopiar.ui.theme.Motion
+import com.euthopiar.ui.theme.ShapeM
+import com.euthopiar.ui.theme.pressable
 import dev.chrisbanes.haze.HazeState
 
 /**
  * 1. STEP PROGRESS BAR
  * Three equal segments across the content width, 2 dp tall, 4 dp gap, fully rounded.
- * A segment for current step and completed steps is white 90%. Upcoming steps are white 18%.
- * Announced to screen readers as "Step N of 3".
+ * GPU-scaled via [graphicsLayer] (no fractional layout thrashing) and honors [LocalReduceMotion].
  */
 @Composable
 fun OnboardingProgressBar(
@@ -80,22 +76,24 @@ fun OnboardingProgressBar(
     modifier: Modifier = Modifier,
 ) {
     val stepDescription = "Step $currentStep of $totalSteps"
+    val reduceMotion = LocalReduceMotion.current
+    val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
 
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .height(2.dp)
+            .height(Dimens.spacing2)
             .semantics {
                 this.contentDescription = stepDescription
                 this.stateDescription = stepDescription
             },
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(Dimens.spacing4),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         for (i in 1..totalSteps) {
             val fillFraction by animateFloatAsState(
                 targetValue = if (i <= currentStep) 1f else 0f,
-                animationSpec = EuthopiarMotionTokens.SpringSnappy,
+                animationSpec = if (reduceMotion) snap() else EuthopiarMotionTokens.SpringSnappy,
                 label = "progressSegmentFill_$i"
             )
 
@@ -104,29 +102,28 @@ fun OnboardingProgressBar(
                     .weight(1f)
                     .fillMaxHeight()
                     .clip(CircleShape)
-                    .background(Color.White.copy(alpha = 0.14f)),
+                    .background(EuthopiarColors.SurfaceSelected),
             ) {
-                if (fillFraction > 0f) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth(fraction = fillFraction)
-                            .fillMaxHeight()
-                            .clip(CircleShape)
-                            .background(Color.White),
-                    )
-                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            scaleX = fillFraction.coerceIn(0f, 1f)
+                            transformOrigin = TransformOrigin(if (isRtl) 1f else 0f, 0.5f)
+                            alpha = if (fillFraction > 0.01f) 1f else 0f
+                        }
+                        .clip(CircleShape)
+                        .background(Color.White),
+                )
             }
         }
     }
 }
 
 /**
- * 2. TOP ROW (40 dp tall, 14 dp below the progress bar):
- * - Page 1 (Welcome): NOTHING on left. Skip chip on right. No logo, icon, or brand mark.
- * - Pages 2 & 3: Glass back button on left (40 dp circle, outline left arrow 20 dp, mirrored in RTL)
- *   and Skip chip on right.
- * - Skip chip: glass pill, 32 dp tall, 14 dp horizontal padding, label "Skip" 12 sp Medium white,
- *   invisible 48 dp touch target.
+ * 2. TOP ROW (48 dp touch-safe height):
+ * - Page 1 (Welcome): Skip chip on right.
+ * - Pages 2 & 3: Glass back button on left and Skip chip on right.
  */
 @Composable
 fun OnboardingTopRow(
@@ -140,7 +137,7 @@ fun OnboardingTopRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .height(40.dp),
+            .height(Dimens.minTouchTarget),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -151,7 +148,7 @@ fun OnboardingTopRow(
                 isAmoled = isAmoled,
             )
         } else {
-            Spacer(modifier = Modifier.size(40.dp))
+            Spacer(modifier = Modifier.size(Dimens.minTouchTarget))
         }
 
         OnboardingSkipChip(
@@ -163,8 +160,7 @@ fun OnboardingTopRow(
 }
 
 /**
- * Glass back button: 40 dp circle, 0.5 dp hairline border, outline arrow 20 dp (mirrored in RTL).
- * Minimum 48 dp touch target.
+ * Glass back button: 40 dp visual circle inside 48 dp touch target, 0.5 dp hairline border.
  */
 @Composable
 fun OnboardingBackButton(
@@ -178,14 +174,14 @@ fun OnboardingBackButton(
     val reduceMotion = LocalReduceMotion.current
 
     val scale by animateFloatAsState(
-        targetValue = if (isPressed && !reduceMotion) 0.96f else 1f,
-        animationSpec = spring(dampingRatio = Spring.DampingRatioLowBouncy, stiffness = Spring.StiffnessMediumLow),
+        targetValue = if (isPressed && !reduceMotion) EuthopiarMotionTokens.PressScaleLarge else 1f,
+        animationSpec = if (reduceMotion) snap() else EuthopiarMotionTokens.SpringPress,
         label = "backPressScale",
     )
 
     Box(
         modifier = modifier
-            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+            .defaultMinSize(minWidth = Dimens.minTouchTarget, minHeight = Dimens.minTouchTarget)
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
@@ -202,7 +198,7 @@ fun OnboardingBackButton(
     ) {
         Box(
             modifier = Modifier
-                .size(40.dp)
+                .size(Dimens.spacing40)
                 .onboardingGlassSurface(
                     shape = CircleShape,
                     hazeState = hazeState,
@@ -214,15 +210,14 @@ fun OnboardingBackButton(
                 imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
                 contentDescription = "Back",
                 tint = Color.White,
-                modifier = Modifier.size(20.dp),
+                modifier = Modifier.size(Dimens.iconM),
             )
         }
     }
 }
 
 /**
- * Skip chip: glass pill, 32 dp tall, 14 dp horizontal padding, label "Skip" 12 sp Medium white.
- * Minimum 48 dp touch target.
+ * Skip chip: 32 dp visual glass pill inside 48 dp minimum touch target.
  */
 @Composable
 fun OnboardingSkipChip(
@@ -236,14 +231,14 @@ fun OnboardingSkipChip(
     val reduceMotion = LocalReduceMotion.current
 
     val scale by animateFloatAsState(
-        targetValue = if (isPressed && !reduceMotion) 0.96f else 1f,
-        animationSpec = spring(dampingRatio = Spring.DampingRatioLowBouncy, stiffness = Spring.StiffnessMediumLow),
+        targetValue = if (isPressed && !reduceMotion) EuthopiarMotionTokens.PressScaleLarge else 1f,
+        animationSpec = if (reduceMotion) snap() else EuthopiarMotionTokens.SpringPress,
         label = "skipPressScale",
     )
 
     Box(
         modifier = modifier
-            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+            .defaultMinSize(minWidth = Dimens.minTouchTarget, minHeight = Dimens.minTouchTarget)
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
@@ -260,24 +255,23 @@ fun OnboardingSkipChip(
     ) {
         Box(
             modifier = Modifier
-                .height(32.dp)
+                .height(Dimens.spacing32)
                 .onboardingGlassSurface(
                     shape = CircleShape,
                     hazeState = hazeState,
                     isAmoled = isAmoled,
                 )
-                .padding(horizontal = 14.dp),
+                .padding(horizontal = Dimens.spacing12),
             contentAlignment = Alignment.Center,
         ) {
             Text(
                 text = "Skip",
-                style = TextStyle(
-                    fontFamily = AppFontFamily,
-                    fontWeight = FontWeight.Medium,
-                    fontSize = 12.sp,
-                    lineHeight = 16.sp,
+                style = AppTypography.labelMedium.copy(
                     color = Color.White,
                 ),
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
             )
         }
     }
@@ -285,12 +279,7 @@ fun OnboardingSkipChip(
 
 /**
  * WHITE PILL (Primary action button on every page).
- * - Solid white fill, near-black label (#0B0B0F)
- * - Full content width, 52 dp tall, fully rounded
- * - Label 15 sp Medium with 18 dp outline right-arrow icon after label (8 dp gap; mirrored in RTL)
- * - No border, no shadow
- * - Pressed state: scale to 98% (NOT 94), white fill drops to ~88%, 100-150 ms
- * - Loading state: 16 dp thin near-black spinner
+ * Solid white fill, near-black label (#0B0B0F), 52 dp tall, GPU press feedback.
  */
 @Composable
 fun OnboardingWhitePillButton(
@@ -307,14 +296,14 @@ fun OnboardingWhitePillButton(
     val reduceMotion = LocalReduceMotion.current
 
     val scale by animateFloatAsState(
-        targetValue = if (isPressed && enabled && !isLoading && !reduceMotion) 0.965f else 1f,
-        animationSpec = spring(dampingRatio = Spring.DampingRatioLowBouncy, stiffness = Spring.StiffnessMediumLow),
+        targetValue = if (isPressed && enabled && !isLoading && !reduceMotion) EuthopiarMotionTokens.PressScaleLarge else 1f,
+        animationSpec = if (reduceMotion) snap() else EuthopiarMotionTokens.SpringPress,
         label = "onboardingPillScale",
     )
 
     val backgroundAlpha by animateFloatAsState(
         targetValue = if (isPressed && enabled && !isLoading) 0.88f else 1.0f,
-        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        animationSpec = if (reduceMotion) snap() else tween(Motion.DurationMicro, easing = Motion.EaseOutQuint),
         label = "onboardingPillAlpha",
     )
 
@@ -335,14 +324,15 @@ fun OnboardingWhitePillButton(
                 enabled = enabled && !isLoading,
                 onClick = onClick,
             )
-            .tvFocusable(shape = CircleShape),
+            .tvFocusable(shape = CircleShape)
+            .padding(horizontal = Dimens.spacing16),
         contentAlignment = Alignment.Center,
     ) {
         if (isLoading) {
             CircularProgressIndicator(
-                modifier = Modifier.size(16.dp),
-                color = OnboardingTokens.TextDarkButton,
-                strokeWidth = 2.dp,
+                modifier = Modifier.size(Dimens.iconS),
+                color = EuthopiarColors.TextDark,
+                strokeWidth = Dimens.spacing2,
             )
         } else {
             Row(
@@ -351,22 +341,23 @@ fun OnboardingWhitePillButton(
             ) {
                 Text(
                     text = text,
-                    style = TextStyle(
-                        fontFamily = AppFontFamily,
+                    style = AppTypography.labelLarge.copy(
                         fontWeight = FontWeight.Medium,
                         fontSize = 15.sp,
                         lineHeight = 20.sp,
-                        color = OnboardingTokens.TextDarkButton,
+                        color = EuthopiarColors.TextDark,
                     ),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
 
                 if (showArrow) {
-                    Spacer(modifier = Modifier.width(8.dp))
+                    Spacer(modifier = Modifier.width(Dimens.spacing8))
                     Icon(
                         imageVector = icon ?: Icons.AutoMirrored.Outlined.ArrowForward,
                         contentDescription = null,
-                        tint = OnboardingTokens.TextDarkButton,
-                        modifier = Modifier.size(18.dp),
+                        tint = EuthopiarColors.TextDark,
+                        modifier = Modifier.size(Dimens.iconM),
                     )
                 }
             }
@@ -376,11 +367,9 @@ fun OnboardingWhitePillButton(
 
 /**
  * SEGMENTED CONTROL for Choice Blocks on Page 3.
- * - Glass container: 14 dp radius, 3 dp inner padding, 2 dp gap
- * - Segments: 38 dp tall, 11 dp radius, label 13 sp Medium
- * - Unselected: transparent with white 70% label
- * - Selected: solid white fill with #0B0B0F label
- * - Smooth 200 ms selection transition
+ * - Outer radius 12 dp (`ShapeM`), 4 dp inner padding, concentric 8 dp (`ShapeS`) inner segments.
+ * - 48 dp touch target height per segment.
+ * - GPU `graphicsLayer { translationX }` sliding indicator with RTL mirroring and [LocalReduceMotion].
  */
 @Composable
 fun <T> OnboardingSegmentedControl(
@@ -393,40 +382,49 @@ fun <T> OnboardingSegmentedControl(
     isAmoled: Boolean = false,
 ) {
     val reduceMotion = LocalReduceMotion.current
+    val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val selectedIndex = options.indexOf(selectedOption).coerceAtLeast(0)
+    val segmentCount = options.size.coerceAtLeast(1)
+    val innerShape = EuthopiarRadii.concentricShape(EuthopiarRadii.m, Dimens.spacing4)
+
+    var trackWidthPx by remember { mutableIntStateOf(0) }
+    val thumbIndex by animateFloatAsState(
+        targetValue = selectedIndex.toFloat(),
+        animationSpec = if (reduceMotion) snap() else EuthopiarMotionTokens.SpringSnappy,
+        label = "segmentedThumbIndex"
+    )
 
     Box(
         modifier = modifier
             .fillMaxWidth()
             .onboardingGlassSurface(
-                shape = RoundedCornerShape(14.dp),
+                shape = ShapeM,
                 hazeState = hazeState,
                 isAmoled = isAmoled,
             )
-            .padding(3.dp),
+            .padding(Dimens.spacing4),
     ) {
-        BoxWithConstraints(
-            modifier = Modifier.fillMaxWidth()
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .onSizeChanged { trackWidthPx = it.width }
         ) {
-            val totalWidth = maxWidth
-            val segmentCount = options.size.coerceAtLeast(1)
-            val segmentWidth = totalWidth / segmentCount
-
-            val thumbOffset by animateDpAsState(
-                targetValue = segmentWidth * selectedIndex,
-                animationSpec = if (reduceMotion) snap() else spring(dampingRatio = 0.82f, stiffness = 400f),
-                label = "segmentedThumbOffset"
-            )
-
-            // Sliding thumb indicator behind the options
-            Box(
-                modifier = Modifier
-                    .offset(x = thumbOffset)
-                    .width(segmentWidth)
-                    .height(44.dp)
-                    .clip(RoundedCornerShape(11.dp))
-                    .background(Color.White)
-            )
+            // GPU-only sliding thumb indicator behind the options
+            if (trackWidthPx > 0) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(1f / segmentCount)
+                        .height(Dimens.minTouchTarget)
+                        .graphicsLayer {
+                            val segW = trackWidthPx.toFloat() / segmentCount
+                            val visualIdx = if (isRtl) (segmentCount - 1 - thumbIndex) else thumbIndex
+                            // In RTL, Box(TopStart) starts at right edge so translationX moves leftward (-).
+                            translationX = if (isRtl) -(thumbIndex * segW) else (visualIdx * segW)
+                        }
+                        .clip(innerShape)
+                        .background(Color.White)
+                )
+            }
 
             Row(
                 modifier = Modifier
@@ -434,33 +432,32 @@ fun <T> OnboardingSegmentedControl(
                     .selectableGroup(),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                options.forEachIndexed { index, option ->
+                options.forEach { option ->
                     val isSelected = option == selectedOption
                     val label = labelProvider(option)
 
                     val textColor by animateColorAsState(
-                        targetValue = if (isSelected) OnboardingTokens.TextDarkButton else OnboardingTokens.TextMuted70,
-                        animationSpec = if (reduceMotion) tween(100) else tween(120),
+                        targetValue = if (isSelected) EuthopiarColors.TextDark else EuthopiarColors.TextWhite72,
+                        animationSpec = if (reduceMotion) snap() else tween(Motion.DurationMicro),
                         label = "segmentText_${label}",
                     )
 
                     Box(
                         modifier = Modifier
                             .weight(1f)
-                            .height(44.dp)
-                            .clip(RoundedCornerShape(11.dp))
+                            .height(Dimens.minTouchTarget)
+                            .clip(innerShape)
                             .pressable(
-                                scaleDown = 0.96f,
+                                scaleDown = EuthopiarMotionTokens.PressScaleLarge,
                                 onClick = { onOptionSelected(option) }
                             )
-                            .tvFocusable(shape = RoundedCornerShape(11.dp)),
+                            .tvFocusable(shape = innerShape)
+                            .padding(horizontal = Dimens.spacing8),
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
                             text = label,
-                            style = TextStyle(
-                                fontFamily = AppFontFamily,
-                                fontWeight = FontWeight.Medium,
+                            style = AppTypography.labelMedium.copy(
                                 fontSize = 13.sp,
                                 lineHeight = 16.sp,
                                 color = textColor,

@@ -3,16 +3,24 @@ package com.euthopiar.ui.player
 import android.app.Activity
 import android.content.pm.ActivityInfo
 import android.view.KeyEvent as AndroidKeyEvent
+import android.view.LayoutInflater
 import android.view.WindowManager
+import android.widget.FrameLayout
 import com.euthopiar.MainActivity
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.*
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.snap
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
@@ -26,13 +34,9 @@ import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.semantics.Role
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.ErrorOutline
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.outlined.Close
-import com.euthopiar.ui.icons.LucideIcons
 import androidx.compose.material.icons.outlined.WifiOff
+import com.euthopiar.ui.icons.LucideIcons
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -46,6 +50,7 @@ import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.zIndex
 import coil3.compose.AsyncImage
@@ -76,6 +81,8 @@ import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.euthopiar.core.model.MediaType
 import com.euthopiar.ui.theme.*
+import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.rememberHazeState
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -315,6 +322,9 @@ fun PlayerScreen(
         }
     }
 
+    val playerHazeState = rememberHazeState()
+
+    CompositionLocalProvider(LocalPlayerHazeState provides playerHazeState) {
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -454,6 +464,12 @@ fun PlayerScreen(
         val isMultiEpisode = uiState.mediaType == MediaType.TV_SERIES ||
             (uiState.mediaType == MediaType.ANIME && (uiState.seasonNumber != null || uiState.availableEpisodes.isNotEmpty()))
 
+        // Video backdrop + TextureView source captured by LocalPlayerHazeState for live video glass HUD & panels
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .hazeSource(state = playerHazeState)
+        ) {
         // Layer 0: Startup Backdrop
         val showBackdrop = (!uiState.isPlaying && uiState.currentPositionMs == 0L) || uiState.isLoading
         if (showBackdrop && !uiState.backdropUrl.isNullOrBlank()) {
@@ -472,11 +488,12 @@ fun PlayerScreen(
             )
         }
 
-        // Layer 1: ExoPlayer Video Surface
+        // Layer 1: ExoPlayer Video Surface (TextureView so Compose Haze & AGSL Liquid Glass capture video frames)
         if (exoPlayer != null) {
             AndroidView(
                 factory = { ctx ->
-                    PlayerView(ctx).apply {
+                    (LayoutInflater.from(ctx)
+                        .inflate(R.layout.euthopiar_player_view, FrameLayout(ctx), false) as PlayerView).apply {
                         this.player = exoPlayer
                         useController = false
                         subtitleView?.visibility = android.view.View.GONE
@@ -524,6 +541,7 @@ fun PlayerScreen(
                     .background(Background.copy(alpha = 0.25f))
             )
         }
+        }
 
         if (!isInPip) {
             // Layer 2: Gesture Detection Matrix (Taps, Pinch Zoom, Double-Tap Seek, Brightness & Volume Swipes, Hold to 2X)
@@ -561,46 +579,47 @@ fun PlayerScreen(
                 modifier = Modifier.align(currentCue?.alignment ?: Alignment.BottomCenter)
             )
 
-            // Layer 4: Playback Error Screen (Section 5: safe/primary = solid white pill, secondary = glass pill, no red)
+            // Layer 4: Playback Error Screen (safe/primary = solid white pill, secondary = glass pill)
             val activeError = uiState.userError ?: uiState.errorMessage?.let { UserError.SourceUnavailable }
             if (activeError != null && !uiState.isLoading && !uiState.isBuffering && !uiState.isPlaying) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
                         .background(Color.Black.copy(alpha = 0.92f))
-                        .padding(32.dp),
+                        .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
+                        .padding(Dimens.spacing32),
                     contentAlignment = Alignment.Center
                 ) {
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center
+                        verticalArrangement = Arrangement.Center,
+                        modifier = Modifier.widthIn(max = 520.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Outlined.WifiOff,
                             contentDescription = null,
-                            tint = Color.White.copy(alpha = 0.70f),
-                            modifier = Modifier.size(48.dp)
+                            tint = EuthopiarColors.TextWhite72,
+                            modifier = Modifier.size(Dimens.spacing48)
                         )
-                        Spacer(modifier = Modifier.height(16.dp))
+                        Spacer(modifier = Modifier.height(Dimens.spacing16))
                         Text(
                             text = if (activeError is UserError.NoSources) "No Stream Providers Installed" else stringResource(R.string.error_source_failed_title),
-                            style = PlayerTokens.SheetHeadline.copy(fontSize = 20.sp),
+                            style = PlayerTokens.SheetHeadline.copy(fontSize = 20.sp, lineHeight = 24.sp),
                             color = Color.White,
-                            textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                            textAlign = TextAlign.Center
                         )
-                        Spacer(modifier = Modifier.height(8.dp))
+                        Spacer(modifier = Modifier.height(Dimens.spacing8))
                         Text(
                             text = if (activeError is UserError.NoSources) "Install a provider plugin or Stremio addon in settings to stream content." else stringResource(R.string.error_source_failed_hint),
                             style = PlayerTokens.HeaderSubtitle,
-                            color = Color.White.copy(alpha = 0.70f),
-                            textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                            color = EuthopiarColors.TextWhite72,
+                            textAlign = TextAlign.Center
                         )
-                        Spacer(modifier = Modifier.height(24.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            // Primary Action: Solid White Pill
+                        Spacer(modifier = Modifier.height(Dimens.spacing24))
+                        Row(horizontalArrangement = Arrangement.spacedBy(Dimens.spacing12)) {
                             Box(
                                 modifier = Modifier
-                                    .height(44.dp)
+                                    .height(Dimens.buttonHeight)
                                     .clip(PlayerTokens.RadiusPill)
                                     .background(Color.White)
                                     .playerPressable(
@@ -616,31 +635,34 @@ fun PlayerScreen(
                                             }
                                         }
                                     )
-                                    .padding(horizontal = 20.dp),
+                                    .padding(horizontal = Dimens.spacing20),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
                                     text = if (activeError is UserError.NoSources && onNavigateToPluginManager != null) "Open Addons / Plugins" else stringResource(R.string.action_try_another_source),
                                     style = PlayerTokens.RowTitle.copy(fontSize = 14.sp),
-                                    color = PlayerTokens.LabelDark
+                                    color = PlayerTokens.LabelDark,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
-                            // Secondary Action: Video-Overlay Glass Pill
                             Box(
                                 modifier = Modifier
-                                    .height(44.dp)
+                                    .height(Dimens.buttonHeight)
                                     .videoOverlayGlass(shape = PlayerTokens.RadiusPill)
                                     .playerPressable(
                                         role = Role.Button,
                                         onClick = onBack
                                     )
-                                    .padding(horizontal = 20.dp),
+                                    .padding(horizontal = Dimens.spacing20),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
                                     text = stringResource(R.string.action_go_back),
                                     style = PlayerTokens.RowTitle.copy(fontSize = 14.sp),
-                                    color = Color.White
+                                    color = Color.White,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
@@ -715,9 +737,10 @@ fun PlayerScreen(
                 }
             }
 
-            // Active HUD Toast: Aspect ratio pinch takes top priority, then manual quality change, then HUD-hide resolution
+            // Active HUD Toast: Yield TopCenter to FailoverPill when active; Aspect ratio pinch takes next priority
             val activeHudToast = when {
                 uiState.isFastForwarding2x -> null
+                uiState.failoverNotice != null -> null
                 !uiState.pinchAspectToast.isNullOrBlank() -> uiState.pinchAspectToast
                 !uiState.qualityIndicatorToast.isNullOrBlank() -> uiState.qualityIndicatorToast
                 !hudHideQualityToast.isNullOrBlank() -> hudHideQualityToast
@@ -820,6 +843,7 @@ fun PlayerScreen(
                 onLockScreen = { viewModel.setScreenLocked(true) },
                 onOpenSettings = { viewModel.openSidePanel(PlayerSidePanelType.SETTINGS) },
                 onNextEpisode = { viewModel.playNextEpisode() },
+                subtitlesActive = uiState.selectedSubtitle.id != "off" && !uiState.selectedSubtitle.label.equals("Off", ignoreCase = true),
                 modifier = Modifier.align(Alignment.BottomCenter)
             )
 
@@ -935,10 +959,13 @@ fun PlayerScreen(
             )
 
             val controlsVisible = uiState.controlsVisible
-            val baseOverlayBottomPadding by animateDpAsState(
-                targetValue = if (controlsVisible) 176.dp else 36.dp,
-                animationSpec = spring(dampingRatio = 0.8f, stiffness = 400f),
-                label = "overlayBottomPadding"
+            val reduceMotion = LocalReduceMotion.current
+            val density = LocalDensity.current
+            val targetLiftPx = with(density) { (if (controlsVisible) -144.dp else 0.dp).toPx() }
+            val overlayLiftPx by animateFloatAsState(
+                targetValue = targetLiftPx,
+                animationSpec = if (reduceMotion) snap() else spring(dampingRatio = 0.80f, stiffness = 400f),
+                label = "overlayLiftPx"
             )
 
             // Layer 11.5: Up Next Episode Countdown Card
@@ -950,7 +977,10 @@ fun PlayerScreen(
                 onDismiss = { viewModel.dismissUpNextCard() },
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
-                    .padding(end = 20.dp, bottom = baseOverlayBottomPadding)
+                    .navigationBarsPadding()
+                    .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
+                    .padding(end = Dimens.spacing20, bottom = Dimens.spacing32)
+                    .graphicsLayer { translationY = overlayLiftPx }
                     .zIndex(18f)
             )
 
@@ -963,7 +993,10 @@ fun PlayerScreen(
                 },
                 modifier = Modifier
                     .align(Alignment.BottomStart)
-                    .padding(start = 24.dp, bottom = baseOverlayBottomPadding)
+                    .navigationBarsPadding()
+                    .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
+                    .padding(start = Dimens.spacing24, bottom = Dimens.spacing32)
+                    .graphicsLayer { translationY = overlayLiftPx }
             )
 
             // Layer 12.5: In-Player Automatic Failover Notification Pill
@@ -995,24 +1028,32 @@ fun PlayerScreen(
             // Layer 13: Toast Message
             AnimatedVisibility(
                 visible = uiState.toastMessage != null,
-                enter = fadeIn(tween(150)) + slideInVertically(tween(150)) { -it },
-                exit = fadeOut(tween(250)),
+                enter = if (reduceMotion) {
+                    fadeIn(tween(PlayerTokens.ReduceMotionFadeInMs))
+                } else {
+                    fadeIn(tween(PlayerTokens.HudEnterMs, easing = PlayerTokens.EaseOut)) +
+                        slideInVertically(tween(PlayerTokens.HudEnterMs, easing = PlayerTokens.EaseOut)) { -it / 2 }
+                },
+                exit = fadeOut(tween(if (reduceMotion) PlayerTokens.ReduceMotionFadeOutMs else PlayerTokens.HudExitMs)),
                 modifier = Modifier
                     .align(Alignment.TopCenter)
-                    .padding(top = 70.dp)
+                    .statusBarsPadding()
+                    .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
+                    .padding(top = Dimens.spacing72, start = Dimens.spacing16, end = Dimens.spacing16)
             ) {
                 uiState.toastMessage?.let { msg ->
                     Box(
                         modifier = Modifier
-                            .clip(ShapeFull)
-                            .background(SurfaceMid.copy(alpha = 0.85f))
-                            .border(HairlineWidth, Outline, ShapeFull)
+                            .widthIn(max = 360.dp)
+                            .videoOverlayGlass(shape = PlayerTokens.RadiusPill)
                             .padding(horizontal = Dimens.spacing16, vertical = Dimens.spacing8)
                     ) {
                         Text(
                             text = msg,
-                            style = AppTypography.bodyMedium,
-                            color = TextPrimary
+                            style = AppTypography.bodyMedium.copy(fontFeatureSettings = "tnum"),
+                            color = TextPrimary,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
@@ -1022,6 +1063,9 @@ fun PlayerScreen(
             val isOutro = uiState.showSkipOutro
             val isIntroOrOutroVisible = (uiState.showSkipIntro || uiState.showSkipOutro) && !uiState.isScreenLocked && !uiState.isLiveStream
             val skipAlignment = if (isOutro && uiState.showUpNextCard) Alignment.BottomStart else Alignment.BottomEnd
+            val extraStackShiftPx = with(density) {
+                (if (skipAlignment == Alignment.BottomEnd && uiState.showUpNextCard) -80.dp else 0.dp).toPx()
+            }
 
             SkipIntroOverlay(
                 visible = isIntroOrOutroVisible,
@@ -1033,15 +1077,14 @@ fun PlayerScreen(
                 onDismiss = { viewModel.dismissSkipIntro() },
                 modifier = Modifier
                     .align(skipAlignment)
+                    .navigationBarsPadding()
+                    .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
                     .padding(
-                        start = if (skipAlignment == Alignment.BottomStart) 24.dp else 0.dp,
-                        end = if (skipAlignment == Alignment.BottomEnd) 24.dp else 0.dp,
-                        bottom = if (skipAlignment == Alignment.BottomEnd && uiState.showUpNextCard) {
-                            baseOverlayBottomPadding + 76.dp
-                        } else {
-                            baseOverlayBottomPadding
-                        }
+                        start = if (skipAlignment == Alignment.BottomStart) Dimens.spacing24 else 0.dp,
+                        end = if (skipAlignment == Alignment.BottomEnd) Dimens.spacing24 else 0.dp,
+                        bottom = Dimens.spacing32
                     )
+                    .graphicsLayer { translationY = overlayLiftPx + extraStackShiftPx }
                     .zIndex(18f)
             )
 
@@ -1102,6 +1145,7 @@ fun PlayerScreen(
             }
         }
     }
+    }
 }
 
 /**
@@ -1120,22 +1164,27 @@ private fun SubtitleOverlay(
     modifier: Modifier = Modifier
 ) {
     val isTop = alignment == Alignment.TopCenter || alignment == Alignment.TopStart || alignment == Alignment.TopEnd
-    val targetBottomPadding = when {
-        controlsVisible && hasResumeNotice -> 140.dp
-        controlsVisible -> 96.dp
-        hasResumeNotice -> 72.dp
-        else -> 28.dp
-    }
     val reduceMotion = LocalReduceMotion.current
-    val bottomPadding by animateDpAsState(
-        targetValue = targetBottomPadding,
-        animationSpec = if (reduceMotion) snap() else tween(Motion.DurationStandard, easing = Motion.StandardEasing),
-        label = "subBottomPadding"
+    val density = LocalDensity.current
+
+    val targetBottomShiftPx = with(density) {
+        when {
+            controlsVisible && hasResumeNotice -> -112.dp
+            controlsVisible -> -68.dp
+            hasResumeNotice -> -44.dp
+            else -> 0.dp
+        }.toPx()
+    }
+    val bottomShiftPx by animateFloatAsState(
+        targetValue = targetBottomShiftPx,
+        animationSpec = if (reduceMotion) snap() else tween(Motion.DurationStandard, easing = Motion.EaseOutQuint),
+        label = "subBottomShiftPx"
     )
-    val topPadding by animateDpAsState(
-        targetValue = if (controlsVisible) 76.dp else 24.dp,
-        animationSpec = if (reduceMotion) snap() else tween(Motion.DurationStandard, easing = Motion.StandardEasing),
-        label = "subTopPadding"
+    val targetTopShiftPx = with(density) { (if (controlsVisible) 52.dp else 0.dp).toPx() }
+    val topShiftPx by animateFloatAsState(
+        targetValue = targetTopShiftPx,
+        animationSpec = if (reduceMotion) snap() else tween(Motion.DurationStandard, easing = Motion.EaseOutQuint),
+        label = "subTopShiftPx"
     )
 
     // Subtitle colour presets (user content, not UI chrome)
@@ -1163,15 +1212,18 @@ private fun SubtitleOverlay(
 
     AnimatedVisibility(
         visible = cleanText.isNotBlank(),
-        enter = fadeIn(tween(120)),
-        exit = fadeOut(tween(120)),
+        enter = fadeIn(tween(if (reduceMotion) PlayerTokens.ReduceMotionFadeInMs else 120)),
+        exit = fadeOut(tween(if (reduceMotion) PlayerTokens.ReduceMotionFadeOutMs else 120)),
         modifier = modifier
             .padding(
-                start = 48.dp,
-                end = 48.dp,
-                top = if (isTop) topPadding else 0.dp,
-                bottom = if (!isTop) bottomPadding else 0.dp
+                start = Dimens.spacing48,
+                end = Dimens.spacing48,
+                top = if (isTop) Dimens.spacing24 else 0.dp,
+                bottom = if (!isTop) Dimens.spacing24 else 0.dp
             )
+            .graphicsLayer {
+                translationY = if (isTop) topShiftPx else bottomShiftPx
+            }
     ) {
         Box(
             modifier = Modifier.fillMaxWidth(),
@@ -1181,9 +1233,9 @@ private fun SubtitleOverlay(
                 Modifier
                     .clip(ShapeS)
                     .background(Background.copy(alpha = 0.60f))
-                    .padding(horizontal = 16.dp, vertical = 6.dp)
+                    .padding(horizontal = Dimens.spacing16, vertical = Dimens.spacing8)
             } else {
-                Modifier.padding(horizontal = 14.dp, vertical = 4.dp)
+                Modifier.padding(horizontal = Dimens.spacing12, vertical = Dimens.spacing4)
             }
 
             Box(
@@ -1220,10 +1272,22 @@ fun UpNextCountdownCard(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val reduceMotion = LocalReduceMotion.current
+
     AnimatedVisibility(
         visible = visible && nextEpisode != null,
-        enter = fadeIn(tween(260)) + slideInHorizontally(tween(260)) { it / 2 },
-        exit = fadeOut(tween(200)) + slideOutHorizontally(tween(200)) { it / 2 },
+        enter = if (reduceMotion) {
+            fadeIn(tween(PlayerTokens.ReduceMotionFadeInMs))
+        } else {
+            fadeIn(tween(PlayerTokens.ControlsShowDuration, easing = PlayerTokens.EaseOut)) +
+                slideInHorizontally(tween(PlayerTokens.ControlsShowDuration, easing = PlayerTokens.EaseOut)) { it / 2 }
+        },
+        exit = if (reduceMotion) {
+            fadeOut(tween(PlayerTokens.ReduceMotionFadeOutMs))
+        } else {
+            fadeOut(tween(PlayerTokens.ControlsHideDuration, easing = PlayerTokens.EaseIn)) +
+                slideOutHorizontally(tween(PlayerTokens.ControlsHideDuration, easing = PlayerTokens.EaseIn)) { it / 2 }
+        },
         modifier = modifier
     ) {
         if (nextEpisode == null) return@AnimatedVisibility
@@ -1232,7 +1296,7 @@ fun UpNextCountdownCard(
             modifier = Modifier
                 .width(320.dp)
                 .videoOverlayGlass(PlayerTokens.RadiusMedium)
-                .padding(14.dp)
+                .padding(Dimens.spacing16)
         ) {
             Column {
                 Row(
@@ -1242,8 +1306,11 @@ fun UpNextCountdownCard(
                 ) {
                     Text(
                         text = "Up next in ${countdownSeconds}s",
-                        color = Color.White.copy(alpha = 0.70f),
-                        style = PlayerTokens.SheetSubtitle
+                        color = EuthopiarColors.TextWhite72,
+                        style = PlayerTokens.SheetSubtitle,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
                     )
                     Box(
                         modifier = Modifier
@@ -1256,21 +1323,21 @@ fun UpNextCountdownCard(
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(24.dp)
+                                .size(Dimens.iconL)
                                 .videoOverlayGlass(CircleShape),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 imageVector = Icons.Outlined.Close,
                                 contentDescription = "Dismiss",
-                                tint = Color.White.copy(alpha = 0.70f),
-                                modifier = Modifier.size(14.dp)
+                                tint = EuthopiarColors.TextWhite72,
+                                modifier = Modifier.size(Dimens.iconS)
                             )
                         }
                     }
                 }
 
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(Dimens.spacing8))
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -1279,25 +1346,27 @@ fun UpNextCountdownCard(
                     Box(
                         modifier = Modifier
                             .size(width = 80.dp, height = 45.dp)
-                            .clip(PlayerTokens.RadiusSmall)
+                            .clip(ShapeS)
                             .background(Color.White.copy(alpha = 0.05f))
-                            .border(HairlineWidth, PlayerTokens.StandardGlassBorder, PlayerTokens.RadiusSmall)
+                            .border(HairlineWidth, PlayerTokens.StandardGlassBorder, ShapeS)
                     ) {
                         AppAsyncImage(
                             model = nextEpisode.thumbnail,
-                            contentDescription = null, // decorative - next episode title conveys content
+                            contentDescription = null,
                             contentScale = ContentScale.Crop,
                             titleForFallback = "E${nextEpisode.episodeNumber}",
                             modifier = Modifier.fillMaxSize()
                         )
                     }
-                    Spacer(modifier = Modifier.width(10.dp))
+                    Spacer(modifier = Modifier.width(Dimens.spacing12))
 
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "S${nextEpisode.seasonNumber} · E${nextEpisode.episodeNumber}",
-                            color = Color.White.copy(alpha = 0.70f),
-                            style = PlayerTokens.RowMeta
+                            text = "S${nextEpisode.seasonNumber} E${nextEpisode.episodeNumber}",
+                            color = EuthopiarColors.TextWhite72,
+                            style = PlayerTokens.RowMeta,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                         Text(
                             text = nextEpisode.title.ifBlank { "Episode ${nextEpisode.episodeNumber}" },
@@ -1309,13 +1378,13 @@ fun UpNextCountdownCard(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(Dimens.spacing12))
 
-                // Solid white primary pill with near-black label
+                // Solid white primary pill (48dp height)
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(44.dp)
+                        .height(Dimens.buttonHeight)
                         .clip(CircleShape)
                         .background(Color.White)
                         .playerPressable(
@@ -1335,13 +1404,15 @@ fun UpNextCountdownCard(
                             imageVector = LucideIcons.Play,
                             contentDescription = null,
                             tint = PlayerTokens.LabelDark,
-                            modifier = Modifier.size(20.dp)
+                            modifier = Modifier.size(Dimens.iconM)
                         )
-                        Spacer(modifier = Modifier.width(8.dp))
+                        Spacer(modifier = Modifier.width(Dimens.spacing8))
                         Text(
                             text = "Play now",
                             color = PlayerTokens.LabelDark,
-                            style = AppTypography.labelLarge.copy(fontWeight = FontWeight.Medium)
+                            style = AppTypography.labelLarge.copy(fontWeight = FontWeight.Medium),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }

@@ -5,11 +5,9 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import android.os.Build
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -27,14 +25,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.OpenInNew
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -51,24 +46,34 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import com.euthopiar.R
 import com.euthopiar.data.common.DonationConfig
-import com.euthopiar.ui.settings.components.settingsPressable
+import com.euthopiar.ui.icons.LucideIcons
 import com.euthopiar.ui.theme.Accent
+import com.euthopiar.ui.theme.AppGlassTypography
 import com.euthopiar.ui.theme.Dimens
+import com.euthopiar.ui.theme.EuthopiarColors
 import com.euthopiar.ui.theme.EuthopiarGlassTokens
+import com.euthopiar.ui.theme.EuthopiarMotionTokens
+import com.euthopiar.ui.theme.HudExitEasing
 import com.euthopiar.ui.theme.LocalAmoledMode
 import com.euthopiar.ui.theme.LocalReduceMotion
+import com.euthopiar.ui.theme.Motion
+import com.euthopiar.ui.theme.ShapeCard
+import com.euthopiar.ui.theme.ShapeDialog
+import com.euthopiar.ui.theme.ShapeFull
+import com.euthopiar.ui.theme.ShapeS
 import com.euthopiar.ui.theme.adaptiveHorizontalSafePadding
+import com.euthopiar.ui.theme.euthopiarGlassCard
+import com.euthopiar.ui.theme.pressable
+import com.euthopiar.ui.theme.rememberWindowDimensions
 import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.HazeTint
-import dev.chrisbanes.haze.hazeEffect
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -95,11 +100,11 @@ fun DonationReminderDialog(
     val coroutineScope = rememberCoroutineScope()
     val reduceMotion = LocalReduceMotion.current
     val isAmoled = LocalAmoledMode.current
-    val configuration = LocalConfiguration.current
+    val windowDims = rememberWindowDimensions()
     val scrollState = rememberScrollState()
     val focusRequester = remember { FocusRequester() }
 
-    val dialogProgress = remember { Animatable(0f) }
+    val dialogProgress = remember { Animatable(if (reduceMotion) 1f else 0f) }
     var isDismissing by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
@@ -108,7 +113,7 @@ fun DonationReminderDialog(
         } else {
             dialogProgress.animateTo(
                 targetValue = 1f,
-                animationSpec = spring(dampingRatio = 0.78f, stiffness = 550f)
+                animationSpec = EuthopiarMotionTokens.SpringDialogScale
             )
         }
         delay(60L)
@@ -126,7 +131,7 @@ fun DonationReminderDialog(
                 } else {
                     dialogProgress.animateTo(
                         targetValue = 0f,
-                        animationSpec = tween(durationMillis = 180)
+                        animationSpec = tween(durationMillis = Motion.DurationExit, easing = HudExitEasing)
                     )
                     onDismiss()
                 }
@@ -138,14 +143,11 @@ fun DonationReminderDialog(
 
     val animValue = dialogProgress.value
     val scrimAlpha = if (reduceMotion) EuthopiarGlassTokens.ScrimAlpha else (EuthopiarGlassTokens.ScrimAlpha * animValue).coerceIn(0f, EuthopiarGlassTokens.ScrimAlpha)
-    val cardScale = if (reduceMotion) 1f else 0.94f + 0.06f * animValue
-    val cardTranslationY = if (reduceMotion) 0f else (1f - animValue) * 30f
+    val cardScale = if (reduceMotion) 1f else EuthopiarMotionTokens.DialogInitialScale + (1f - EuthopiarMotionTokens.DialogInitialScale) * animValue
+    val cardTranslationY = if (reduceMotion) 0f else (1f - animValue) * 24f
     val cardAlpha = if (reduceMotion) 1f else animValue.coerceIn(0f, 1f)
 
-    val maxDialogHeight = (configuration.screenHeightDp - 32).coerceAtLeast(200).dp
-    val cardShape = RoundedCornerShape(EuthopiarGlassTokens.RadiusDialog)
-    val cardFill = EuthopiarGlassTokens.cardFill(isAmoled)
-    val fallbackColor = EuthopiarGlassTokens.fallbackFill(isAmoled)
+    val maxDialogHeight = windowDims.dialogMaxHeight()
 
     val openDonationLink = {
         try {
@@ -193,32 +195,21 @@ fun DonationReminderDialog(
                     translationY = cardTranslationY
                     alpha = cardAlpha
                 }
-                .adaptiveHorizontalSafePadding(baseStart = 20.dp, baseEnd = 20.dp, includeRailClearance = false)
+                .adaptiveHorizontalSafePadding(baseStart = Dimens.spacing20, baseEnd = Dimens.spacing20, includeRailClearance = false)
                 .widthIn(max = Dimens.maxDialogWidth)
                 .fillMaxWidth()
                 .heightIn(max = maxDialogHeight)
-                .padding(vertical = 16.dp)
+                .padding(vertical = Dimens.spacing16)
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
                     onClick = { /* prevent modal dismiss on card click */ }
                 )
-                .clip(cardShape)
-                .then(
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && hazeState != null) {
-                        Modifier.hazeEffect(state = hazeState) {
-                            blurRadius = EuthopiarGlassTokens.BlurRadius
-                            tints = listOf(HazeTint(cardFill))
-                            fallbackTint = HazeTint(fallbackColor)
-                        }
-                    } else {
-                        Modifier.background(fallbackColor)
-                    }
-                )
-                .border(
-                    width = EuthopiarGlassTokens.HairlineWidth,
-                    color = EuthopiarGlassTokens.HairlineBorder,
-                    shape = cardShape
+                .euthopiarGlassCard(
+                    shape = ShapeDialog,
+                    hazeState = hazeState,
+                    isAmoled = isAmoled,
+                    useSpecularBrush = true
                 )
         ) {
             Column(
@@ -228,21 +219,25 @@ fun DonationReminderDialog(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 24.dp, vertical = 20.dp),
+                        .padding(horizontal = Dimens.spacing24, vertical = Dimens.spacing20),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Text(
                         text = "Enjoying Euthopiar?",
-                        style = EuthopiarGlassTokens.HeaderTitle,
-                        textAlign = TextAlign.Center
+                        style = AppGlassTypography.sheetTitle,
+                        textAlign = TextAlign.Center,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
                     )
 
-                    Spacer(modifier = Modifier.height(4.dp))
+                    Spacer(modifier = Modifier.height(Dimens.spacing4))
 
                     Text(
-                        text = "Your contribution keeps the app free & open source.",
-                        style = EuthopiarGlassTokens.HeaderSubtitle,
-                        textAlign = TextAlign.Center
+                        text = "Your support keeps Euthopiar free & open source.",
+                        style = AppGlassTypography.sheetSubtitle,
+                        textAlign = TextAlign.Center,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
 
@@ -250,8 +245,8 @@ fun DonationReminderDialog(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(EuthopiarGlassTokens.HairlineWidth)
-                        .background(EuthopiarGlassTokens.HairlineDivider)
+                        .height(Dimens.HairlineWidth)
+                        .background(EuthopiarColors.HairlineDivider)
                 )
 
                 // Scrollable Body Content
@@ -259,21 +254,21 @@ fun DonationReminderDialog(
                     modifier = Modifier
                         .fillMaxWidth()
                         .verticalScroll(scrollState)
-                        .padding(horizontal = 24.dp, vertical = 20.dp),
+                        .padding(horizontal = Dimens.spacing24, vertical = Dimens.spacing20),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     // 160dp Rounded QR Card with Hairline
                     Box(
                         modifier = Modifier
                             .size(160.dp)
-                            .clip(RoundedCornerShape(16.dp))
+                            .clip(ShapeCard)
                             .background(Color.White)
                             .border(
-                                width = 0.5.dp,
-                                color = Color.White.copy(alpha = 0.20f),
-                                shape = RoundedCornerShape(16.dp)
+                                width = Dimens.HairlineWidth,
+                                color = EuthopiarColors.HairlineBorder,
+                                shape = ShapeCard
                             )
-                            .padding(8.dp),
+                            .padding(Dimens.spacing8),
                         contentAlignment = Alignment.Center
                     ) {
                         Image(
@@ -283,22 +278,27 @@ fun DonationReminderDialog(
                         )
                     }
 
-                    Spacer(modifier = Modifier.height(22.dp))
+                    Spacer(modifier = Modifier.height(Dimens.spacing24))
 
                     // Primary Action: 48dp Solid White Pill
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(48.dp)
-                            .clip(CircleShape)
+                            .height(Dimens.buttonHeight)
+                            .clip(ShapeFull)
                             .background(Color.White)
                             .focusRequester(focusRequester)
-                            .settingsPressable(onClick = openDonationLink)
-                            .tvFocusable(
-                                shape = CircleShape,
-                                focusedBorderColor = Accent,
+                            .pressable(
+                                scaleDown = 0.98f,
+                                onClickLabel = "Donate",
                                 onClick = openDonationLink
-                            ),
+                            )
+                            .tvFocusable(
+                                shape = ShapeFull,
+                                focusedScale = 1.02f,
+                                focusedBorderColor = Accent
+                            )
+                            .padding(horizontal = Dimens.spacing16),
                         contentAlignment = Alignment.Center
                     ) {
                         Row(
@@ -307,32 +307,44 @@ fun DonationReminderDialog(
                         ) {
                             Text(
                                 text = "Donate",
-                                style = EuthopiarGlassTokens.PrimaryButtonText
+                                style = AppGlassTypography.primaryButton,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
                             )
-                            Spacer(modifier = Modifier.width(8.dp))
+                            Spacer(modifier = Modifier.width(Dimens.spacing8))
                             Icon(
-                                imageVector = Icons.Outlined.OpenInNew,
+                                imageVector = LucideIcons.External,
                                 contentDescription = null,
-                                tint = EuthopiarGlassTokens.TextDark,
-                                modifier = Modifier.size(16.dp)
+                                tint = EuthopiarColors.TextDark,
+                                modifier = Modifier.size(Dimens.iconS)
                             )
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(8.dp))
+                    Spacer(modifier = Modifier.height(Dimens.spacing4))
 
-                    // Secondary Action: Quiet Text Button
+                    // Secondary Action: Quiet Text Button with 48dp touch target
                     Box(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .settingsPressable(onClick = dismissWithAnim)
-                            .tvFocusable(shape = RoundedCornerShape(8.dp), onClick = dismissWithAnim)
-                            .padding(horizontal = 16.dp, vertical = 6.dp),
+                            .sizeIn(minWidth = Dimens.minTouchTarget, minHeight = Dimens.minTouchTarget)
+                            .clip(ShapeS)
+                            .pressable(
+                                scaleDown = 0.98f,
+                                onClickLabel = "Maybe Later",
+                                onClick = dismissWithAnim
+                            )
+                            .tvFocusable(shape = ShapeS, focusedScale = 1.02f)
+                            .padding(horizontal = Dimens.spacing16, vertical = Dimens.spacing8),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
                             text = "Maybe Later",
-                            style = EuthopiarGlassTokens.SecondaryButtonText
+                            style = AppGlassTypography.secondaryButton,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }

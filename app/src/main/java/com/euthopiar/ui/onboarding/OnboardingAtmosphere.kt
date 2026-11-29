@@ -20,120 +20,137 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
+import com.euthopiar.data.preferences.GlassStyle
+import com.euthopiar.ui.theme.Dimens
+import com.euthopiar.ui.theme.EuthopiarColors
+import com.euthopiar.ui.theme.EuthopiarGlassTokens
+import com.euthopiar.ui.theme.EuthopiarLiquidGlassTokens
+import com.euthopiar.ui.theme.EuthopiarRadii
+import com.euthopiar.ui.theme.LiquidGlassVariant
 import com.euthopiar.ui.theme.LocalAmoledMode
+import com.euthopiar.ui.theme.LocalGlassStyle
 import com.euthopiar.ui.theme.LocalReduceMotion
 import com.euthopiar.ui.theme.LocalUiBlurEnabled
+import com.euthopiar.ui.theme.isLowEndHardware
+import com.euthopiar.ui.theme.liquidGlassButtonEdgeOverlay
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.HazeTint
 import dev.chrisbanes.haze.hazeEffect
 
 /**
  * Onboarding Design Tokens & Atmosphere.
- * Bold, minimal, modern, cinematic design language.
+ * Delegates canonical colors, glass fills, hairlines, and radii to [ui/theme/].
  */
 object OnboardingTokens {
-    val DarkBackground = Color(0xFF0B0B0F)
-    val AmoledBackground = Color(0xFF000000)
+    val DarkBackground: Color get() = EuthopiarColors.Background
+    val AmoledBackground: Color get() = EuthopiarColors.AmoledBackground
 
-    val GlassFill = Color.White.copy(alpha = 0.07f)
-    val GlassFillPressed = Color.White.copy(alpha = 0.10f)
-    val GlassFallbackFill = Color.White.copy(alpha = 0.12f)
-    val GlassHairlineBorder = Color.White.copy(alpha = 0.16f)
-    val HairlineDivider = Color.White.copy(alpha = 0.14f)
+    val GlassFill: Color = Color.White.copy(alpha = 0.07f)
+    val GlassFillPressed: Color get() = EuthopiarColors.SurfaceElevated
+    val GlassFallbackFill: Color get() = EuthopiarColors.GlassFallbackDark
+    val GlassHairlineBorder: Color get() = EuthopiarColors.HairlineBorder
+    val HairlineDivider: Color get() = EuthopiarColors.HairlineDivider
 
-    // Soft Haze Atmosphere Blobs (muted indigo, rose, teal at 20-30% opacity)
-    val HazeIndigo = Color(0xFF262D4A)
-    val HazeRose = Color(0xFF4A2635)
-    val HazeTeal = Color(0xFF1E3A3A)
+    // Soft Haze Atmosphere Blobs (delegating to canonical EuthopiarColors ambient tones)
+    val HazeIndigo: Color get() = EuthopiarColors.AmbientIndigo
+    val HazeRose: Color get() = EuthopiarColors.AmbientRose
+    val HazeTeal: Color get() = EuthopiarColors.AmbientTeal
 
-    val TextDarkButton = Color(0xFF0B0B0F)
-    val TextMuted55 = Color.White.copy(alpha = 0.55f)
-    val TextMuted50 = Color.White.copy(alpha = 0.50f)
-    val TextMuted45 = Color.White.copy(alpha = 0.45f)
-    val TextMuted70 = Color.White.copy(alpha = 0.70f)
-    val TextWhite90 = Color.White.copy(alpha = 0.90f)
-    val TextWhite18 = Color.White.copy(alpha = 0.18f)
+    val TextDarkButton: Color get() = EuthopiarColors.TextDark
+    val TextMuted55: Color get() = EuthopiarColors.TextWhite54
+    val TextMuted50: Color get() = EuthopiarColors.TextWhite54
+    val TextMuted45: Color get() = EuthopiarColors.TextWhite45
+    val TextMuted70: Color get() = EuthopiarColors.TextWhite72
+    val TextWhite90: Color get() = EuthopiarColors.TextWhite88
+    val TextWhite18: Color = Color.White.copy(alpha = 0.18f)
 
-    val HairlineWidth = 0.5.dp
+    val HairlineWidth: Dp get() = Dimens.HairlineWidth
 }
 
 /**
  * Draws the persistent background behind onboarding content.
  * Normal dark mode: near-black page background plus soft blurred haze blobs
- * (muted indigo, rose, teal at 20-30% opacity) that never scroll with content.
- * AMOLED mode: pure #000000 and haze is completely OFF.
+ * that animate gently only when neither AMOLED nor [LocalReduceMotion] is active.
+ * AMOLED mode: pure #000000 and ambient haze blobs are completely OFF.
  */
 @Composable
 fun Modifier.onboardingBackground(isAmoled: Boolean = LocalAmoledMode.current): Modifier {
     val reduceMotion = LocalReduceMotion.current
-    val infiniteTransition = rememberInfiniteTransition(label = "onboardingAmbientHaze")
+    val shouldDrift = !isAmoled && !reduceMotion
 
-    val drift1 by infiniteTransition.animateFloat(
-        initialValue = -16f,
-        targetValue = 18f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(26000, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "hazeDrift1",
-    )
+    val drift1: Float
+    val drift2: Float
+    if (shouldDrift) {
+        val infiniteTransition = rememberInfiniteTransition(label = "onboardingAmbientHaze")
+        val animatedDrift1 by infiniteTransition.animateFloat(
+            initialValue = -16f,
+            targetValue = 18f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(26000, easing = LinearEasing),
+                repeatMode = RepeatMode.Reverse,
+            ),
+            label = "hazeDrift1",
+        )
+        val animatedDrift2 by infiniteTransition.animateFloat(
+            initialValue = 14f,
+            targetValue = -16f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(30000, easing = LinearEasing),
+                repeatMode = RepeatMode.Reverse,
+            ),
+            label = "hazeDrift2",
+        )
+        drift1 = animatedDrift1
+        drift2 = animatedDrift2
+    } else {
+        drift1 = 0f
+        drift2 = 0f
+    }
 
-    val drift2 by infiniteTransition.animateFloat(
-        initialValue = 14f,
-        targetValue = -16f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(30000, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "hazeDrift2",
-    )
-
-    val baseColor = if (isAmoled) OnboardingTokens.AmoledBackground else OnboardingTokens.DarkBackground
+    val baseColor = if (isAmoled) EuthopiarColors.AmoledBackground else EuthopiarColors.Background
 
     return this
         .background(baseColor)
         .drawBehind {
             if (!isAmoled) {
-                val effectiveDrift1 = if (reduceMotion) 0f else drift1
-                val effectiveDrift2 = if (reduceMotion) 0f else drift2
                 val maxDim = maxOf(size.width, size.height)
 
-                // 1. Soft Muted Indigo Haze Blob near Upper-Right (24% opacity)
+                // 1. Soft Muted Indigo Haze Blob near Upper-Right
                 drawRect(
                     brush = Brush.radialGradient(
-                        0.00f to OnboardingTokens.HazeIndigo.copy(alpha = 0.26f),
-                        0.25f to OnboardingTokens.HazeIndigo.copy(alpha = 0.16f),
-                        0.55f to OnboardingTokens.HazeIndigo.copy(alpha = 0.06f),
-                        0.80f to OnboardingTokens.HazeIndigo.copy(alpha = 0.015f),
+                        0.00f to OnboardingTokens.HazeIndigo.copy(alpha = 0.24f),
+                        0.28f to OnboardingTokens.HazeIndigo.copy(alpha = 0.14f),
+                        0.58f to OnboardingTokens.HazeIndigo.copy(alpha = 0.05f),
+                        0.82f to OnboardingTokens.HazeIndigo.copy(alpha = 0.01f),
                         1.00f to Color.Transparent,
-                        center = Offset(size.width * 0.90f + effectiveDrift1, size.height * 0.15f + effectiveDrift2),
+                        center = Offset(size.width * 0.90f + drift1, size.height * 0.15f + drift2),
                         radius = maxDim * 1.10f,
                     ),
                 )
 
-                // 2. Soft Muted Rose Haze Blob near Lower-Left (22% opacity)
+                // 2. Soft Muted Rose Haze Blob near Lower-Left
                 drawRect(
                     brush = Brush.radialGradient(
-                        0.00f to OnboardingTokens.HazeRose.copy(alpha = 0.22f),
-                        0.28f to OnboardingTokens.HazeRose.copy(alpha = 0.13f),
-                        0.55f to OnboardingTokens.HazeRose.copy(alpha = 0.05f),
-                        0.80f to OnboardingTokens.HazeRose.copy(alpha = 0.01f),
+                        0.00f to OnboardingTokens.HazeRose.copy(alpha = 0.20f),
+                        0.28f to OnboardingTokens.HazeRose.copy(alpha = 0.12f),
+                        0.58f to OnboardingTokens.HazeRose.copy(alpha = 0.04f),
+                        0.82f to OnboardingTokens.HazeRose.copy(alpha = 0.01f),
                         1.00f to Color.Transparent,
-                        center = Offset(size.width * 0.10f + effectiveDrift2, size.height * 0.80f + effectiveDrift1),
+                        center = Offset(size.width * 0.10f + drift2, size.height * 0.80f + drift1),
                         radius = maxDim * 1.05f,
                     ),
                 )
 
-                // 3. Subtle Muted Teal Haze Blob near Center-Left (20% opacity)
+                // 3. Subtle Muted Teal Haze Blob near Center-Left
                 drawRect(
                     brush = Brush.radialGradient(
-                        0.00f to OnboardingTokens.HazeTeal.copy(alpha = 0.20f),
-                        0.30f to OnboardingTokens.HazeTeal.copy(alpha = 0.10f),
-                        0.60f to OnboardingTokens.HazeTeal.copy(alpha = 0.04f),
+                        0.00f to OnboardingTokens.HazeTeal.copy(alpha = 0.18f),
+                        0.32f to OnboardingTokens.HazeTeal.copy(alpha = 0.09f),
+                        0.62f to OnboardingTokens.HazeTeal.copy(alpha = 0.03f),
                         1.00f to Color.Transparent,
-                        center = Offset(size.width * 0.20f + effectiveDrift1, size.height * 0.40f - effectiveDrift2),
+                        center = Offset(size.width * 0.20f + drift1, size.height * 0.40f - drift2),
                         radius = maxDim * 0.90f,
                     ),
                 )
@@ -142,40 +159,78 @@ fun Modifier.onboardingBackground(isAmoled: Boolean = LocalAmoledMode.current): 
 }
 
 /**
- * Standard frosted glass surface helper for onboarding controls.
- * - White at ~7% fill
- * - Background blur ~18 dp via Haze (API 31+)
- * - 0.5 dp hairline border at white 16%
- * - Low-end fallback: opaque fill (white 12%), no blur
+ * Standard frosted glass surface helper for onboarding controls & overlays.
+ * Honors [LocalUiBlurEnabled], [LocalAmoledMode], [Context.isLowEndHardware], and API >= 31.
  */
 fun Modifier.onboardingGlassSurface(
     shape: Shape,
     hazeState: HazeState? = null,
     isAmoled: Boolean = false,
     customFill: Color = OnboardingTokens.GlassFill,
-    fallbackFill: Color = OnboardingTokens.GlassFallbackFill,
+    fallbackFill: Color = EuthopiarGlassTokens.fallbackFill(isAmoled),
     borderAlpha: Float = 0.16f,
 ): Modifier = composed {
     val uiBlurEnabled = LocalUiBlurEnabled.current
-    val canBlur = uiBlurEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && hazeState != null
+    val resolvedAmoled = isAmoled || LocalAmoledMode.current
+    val isLiquidGlass = LocalGlassStyle.current == GlassStyle.LIQUID
+    val isLowEnd = LocalContext.current.isLowEndHardware()
+    val resolvedFallback = if (fallbackFill == EuthopiarGlassTokens.fallbackFill(false) && resolvedAmoled) {
+        EuthopiarGlassTokens.fallbackFill(true)
+    } else {
+        fallbackFill
+    }
+    val explicitTintOverride = customFill.takeIf {
+        it != OnboardingTokens.GlassFill && it != Color(0xCC0D1017)
+    }
+    val canBlur = uiBlurEnabled && !isLowEnd && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && hazeState != null
 
     this
         .clip(shape)
         .then(
             if (canBlur) {
                 Modifier.hazeEffect(state = hazeState!!) {
-                    blurRadius = 18.dp
-                    tints = listOf(HazeTint(customFill))
-                    fallbackTint = HazeTint(fallbackFill)
+                    backgroundColor = EuthopiarGlassTokens.backdropBaseColor(resolvedAmoled)
+                    blurRadius = if (isLiquidGlass) {
+                        EuthopiarLiquidGlassTokens.CrystalBlurRadius
+                    } else {
+                        EuthopiarGlassTokens.AppleFrostBlurRadius
+                    }
+                    tints = if (isLiquidGlass) {
+                        EuthopiarLiquidGlassTokens.crystalHazeTints(
+                            isAmoled = resolvedAmoled,
+                            variant = LiquidGlassVariant.DARK_CRYSTAL
+                        )
+                    } else {
+                        EuthopiarGlassTokens.appleDarkTints(
+                            material = EuthopiarGlassTokens.AppleHazeMaterial.THIN,
+                            isAmoled = resolvedAmoled,
+                            customFill = explicitTintOverride
+                        )
+                    }
+                    noiseFactor = if (isLiquidGlass) {
+                        EuthopiarLiquidGlassTokens.CrystalNoiseFactor
+                    } else {
+                        EuthopiarGlassTokens.AppleFrostNoiseFactor
+                    }
+                    fallbackTint = HazeTint(resolvedFallback)
                 }
             } else {
-                Modifier.background(fallbackFill, shape)
+                Modifier.background(resolvedFallback, shape)
             },
         )
-        .border(
-            width = OnboardingTokens.HairlineWidth,
-            color = Color.White.copy(alpha = borderAlpha),
-            shape = shape,
+        .then(
+            if (isLiquidGlass) {
+                Modifier.liquidGlassButtonEdgeOverlay(
+                    shape = shape,
+                    isAmoled = resolvedAmoled
+                )
+            } else {
+                Modifier.border(
+                    width = Dimens.HairlineWidth,
+                    color = Color.White.copy(alpha = borderAlpha),
+                    shape = shape,
+                )
+            }
         )
 }
 
@@ -183,17 +238,17 @@ fun Modifier.onboardingGlassSurface(
  * Backward compatibility extension for existing callers.
  */
 fun Modifier.onboardingTwilightBackground(): Modifier = this.drawBehind {
-    drawRect(color = OnboardingTokens.DarkBackground)
+    drawRect(color = EuthopiarColors.Background)
 }
 
 /**
  * Directional vertical specular glass sheen border for floating cards.
  */
 fun Modifier.onboardingCardBorder(
-    cornerRadius: Dp = 16.dp,
-    strokeWidth: Dp = OnboardingTokens.HairlineWidth,
+    cornerRadius: Dp = EuthopiarRadii.card,
+    strokeWidth: Dp = Dimens.HairlineWidth,
 ): Modifier = border(
     width = strokeWidth,
-    color = OnboardingTokens.GlassHairlineBorder,
+    color = EuthopiarColors.HairlineBorder,
     shape = RoundedCornerShape(cornerRadius),
 )

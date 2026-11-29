@@ -11,16 +11,14 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.tooling.preview.Preview
 import com.euthopiar.ui.theme.Accent
 import com.euthopiar.ui.theme.Outline
-import com.euthopiar.ui.theme.ShapeFull
 import com.euthopiar.ui.theme.SurfaceHigh
 import com.euthopiar.ui.theme.SurfaceLow
-import com.euthopiar.ui.theme.TextPrimary
 import com.euthopiar.ui.theme.TextSecondary
 import com.euthopiar.ui.theme.TextTertiary
 
 /**
  * Standard token-coloured Switch for settings and toggles across Euthopiar.
- * Uses Accent for active state, SurfaceHigh/Outline for inactive state, and TvFocus.
+ * Uses Accent for active state, SurfaceHigh/Outline for inactive state.
  */
 @Composable
 fun AppSwitch(
@@ -35,7 +33,6 @@ fun AppSwitch(
         onCheckedChange = onCheckedChange,
         enabled = enabled,
         modifier = modifier
-            .tvFocusable(shape = ShapeFull)
             .semantics {
                 role = Role.Switch
             },

@@ -74,6 +74,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
@@ -92,14 +93,23 @@ import com.euthopiar.R
 import com.euthopiar.core.sync.simkl.SimklClient
 import com.euthopiar.core.sync.trakt.TraktClient
 import com.euthopiar.data.preferences.PreferencesRepository
-import com.euthopiar.ui.settings.plugins.pluginsPressable
 import com.euthopiar.ui.theme.AppFontFamily
+import com.euthopiar.ui.theme.AppGlassTypography
+import com.euthopiar.ui.theme.AppTypography
 import com.euthopiar.ui.theme.ApplyWindowBlurEffect
+import com.euthopiar.ui.theme.Dimens
+import com.euthopiar.ui.theme.EuthopiarColors
 import com.euthopiar.ui.theme.EuthopiarGlassTokens
+import com.euthopiar.ui.theme.EuthopiarMotionTokens
+import com.euthopiar.ui.theme.EuthopiarRadii
 import com.euthopiar.ui.theme.LocalAmoledMode
 import com.euthopiar.ui.theme.LocalReduceMotion
+import com.euthopiar.ui.theme.Motion
+import com.euthopiar.ui.theme.ShapeM
+import com.euthopiar.ui.theme.ShapeS
 import com.euthopiar.ui.theme.adaptiveHorizontalSafePadding
 import com.euthopiar.ui.theme.euthopiarGlassCard
+import com.euthopiar.ui.theme.pressable
 import dev.chrisbanes.haze.HazeState
 import kotlinx.coroutines.launch
 
@@ -176,18 +186,15 @@ fun TraktBrandWordmark(
     Row(
         modifier = modifier,
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(9.dp)
+        horizontalArrangement = Arrangement.spacedBy(Dimens.spacing8)
     ) {
         TraktBrandEmblem(size = emblemSize)
         Text(
             text = "Trakt",
-            style = TextStyle(
-                fontFamily = AppFontFamily,
+            style = AppTypography.titleMedium.copy(
                 fontWeight = FontWeight.Bold,
-                fontSize = 18.sp,
-                lineHeight = 22.sp,
                 letterSpacing = (-0.02).em,
-                color = EuthopiarGlassTokens.TextWhite96
+                color = EuthopiarColors.TextWhite96
             ),
             maxLines = 1,
             softWrap = false,
@@ -208,7 +215,7 @@ fun SimklGradientWordmark(
         painter = painterResource(id = R.drawable.ic_simkl_wordmark),
         contentDescription = "Simkl",
         contentScale = ContentScale.Fit,
-        colorFilter = ColorFilter.tint(EuthopiarGlassTokens.TextWhite96),
+        colorFilter = ColorFilter.tint(EuthopiarColors.TextWhite96),
         modifier = modifier
             .height(height)
             .aspectRatio(720f / 176f)
@@ -231,12 +238,12 @@ fun TraktConnectDialog(
     val spec = remember {
         OAuthTrackerDialogSpec(
             trackerName = "Trakt",
-            subtitle = "Link Trakt • OAuth 2.0 PKCE",
+            subtitle = "OAuth 2.0 PKCE",
             browserHelperCopy = "Sign in on Trakt in your browser to automatically return and authorize Euthopiar.",
             inputLabel = "Or paste redirect URL / code",
             inputPlaceholder = "Paste redirect URL or code…",
             accentColor = Color(0xFFED1C24),
-            headerBrandMark = { TraktBrandWordmark(emblemSize = 20.dp) }
+            headerBrandMark = { TraktBrandWordmark(emblemSize = Dimens.iconM) }
         )
     }
 
@@ -281,7 +288,7 @@ fun SimklConnectDialog(
     val spec = remember {
         OAuthTrackerDialogSpec(
             trackerName = "Simkl",
-            subtitle = "Link Simkl • OAuth 2.0 PKCE",
+            subtitle = "OAuth 2.0 PKCE",
             browserHelperCopy = "Authorize Simkl in your browser to return automatically with your session.",
             inputLabel = "Or paste redirect URL / code",
             inputPlaceholder = "Paste redirect URL or code…",
@@ -330,6 +337,7 @@ private fun OAuthTrackerConnectDialog(
     val reduceMotion = LocalReduceMotion.current
     val clipboardManager = LocalClipboardManager.current
     val haptic = LocalHapticFeedback.current
+    val density = LocalDensity.current
 
     var tokenInput by remember { mutableStateOf("") }
     var isInputFocused by remember { mutableStateOf(false) }
@@ -340,30 +348,23 @@ private fun OAuthTrackerConnectDialog(
     }
 
     val cardScale by animateFloatAsState(
-        targetValue = if (entered) 1f else 0.95f,
-        animationSpec = if (reduceMotion) {
-            snap()
-        } else {
-            spring(dampingRatio = 1.0f, stiffness = 460f)
-        },
+        targetValue = if (entered) 1f else EuthopiarMotionTokens.DialogInitialScale,
+        animationSpec = if (reduceMotion) snap() else EuthopiarMotionTokens.SpringDialogScale,
         label = "oauthDialogScale"
     )
     val cardAlpha by animateFloatAsState(
         targetValue = if (entered) 1f else 0f,
-        animationSpec = if (reduceMotion) {
-            snap()
-        } else {
-            tween(durationMillis = 160, easing = LinearOutSlowInEasing)
-        },
+        animationSpec = if (reduceMotion) snap() else tween(durationMillis = Motion.DurationPopoverEnter, easing = Motion.EaseOutQuint),
         label = "oauthDialogAlpha"
     )
 
     val shakeOffset = remember { Animatable(0f) }
-    LaunchedEffect(authError) {
+    LaunchedEffect(authError, reduceMotion) {
         if (!authError.isNullOrBlank() && !reduceMotion) {
-            for (delta in listOf(-8f, 8f, -5f, 5f, -2f, 0f)) {
+            val basePx = with(density) { Dimens.spacing8.toPx() }
+            for (factor in listOf(-1f, 1f, -0.6f, 0.6f, -0.25f, 0f)) {
                 shakeOffset.animateTo(
-                    targetValue = delta,
+                    targetValue = factor * basePx,
                     animationSpec = tween(durationMillis = 36)
                 )
             }
@@ -374,11 +375,11 @@ private fun OAuthTrackerConnectDialog(
 
     val inputBorderColor by animateColorAsState(
         targetValue = when {
-            !authError.isNullOrBlank() -> Color(0xFFEF4444).copy(alpha = 0.65f)
-            isInputFocused -> Color.White.copy(alpha = 0.42f)
-            else -> EuthopiarGlassTokens.HairlineBorder
+            !authError.isNullOrBlank() -> EuthopiarColors.Error.copy(alpha = 0.65f)
+            isInputFocused -> EuthopiarColors.HairlineBorderActive
+            else -> EuthopiarColors.HairlineBorder
         },
-        animationSpec = if (reduceMotion) snap() else tween(durationMillis = 150),
+        animationSpec = if (reduceMotion) snap() else tween(durationMillis = Motion.DurationPopoverExit),
         label = "oauthInputBorder"
     )
 
@@ -411,11 +412,11 @@ private fun OAuthTrackerConnectDialog(
                 )
                 .imePadding()
                 .adaptiveHorizontalSafePadding(
-                    baseStart = 20.dp,
-                    baseEnd = 20.dp,
+                    baseStart = Dimens.spacing20,
+                    baseEnd = Dimens.spacing20,
                     includeRailClearance = false
                 )
-                .padding(vertical = 24.dp),
+                .padding(vertical = Dimens.spacing24),
             contentAlignment = Alignment.Center
         ) {
             Column(
@@ -441,27 +442,21 @@ private fun OAuthTrackerConnectDialog(
                         borderColor = EuthopiarGlassTokens.HairlineBorder
                     )
                     .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 22.dp, vertical = 20.dp)
+                    .padding(horizontal = Dimens.spacing20, vertical = Dimens.spacing20)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    horizontalArrangement = Arrangement.spacedBy(Dimens.spacing12)
                 ) {
                     Column(
                         modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(5.dp)
+                        verticalArrangement = Arrangement.spacedBy(Dimens.spacing4)
                     ) {
                         spec.headerBrandMark()
                         Text(
                             text = spec.subtitle,
-                            style = TextStyle(
-                                fontFamily = AppFontFamily,
-                                fontWeight = FontWeight.Normal,
-                                fontSize = 12.5.sp,
-                                lineHeight = 16.sp,
-                                color = EuthopiarGlassTokens.TextWhite54
-                            ),
+                            style = AppGlassTypography.caption,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -469,19 +464,19 @@ private fun OAuthTrackerConnectDialog(
 
                     Box(
                         modifier = Modifier
-                            .size(48.dp)
-                            .pluginsPressable(
+                            .size(Dimens.minTouchTarget)
+                            .pressable(
                                 enabled = !isValidating,
-                                scaleDown = 0.94f,
+                                scaleDown = EuthopiarMotionTokens.PressScaleCompact,
                                 onClick = onDismiss
                             ),
                         contentAlignment = Alignment.Center
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(34.dp)
+                                .size(36.dp)
                                 .clip(CircleShape)
-                                .background(Color.White.copy(alpha = 0.08f))
+                                .background(EuthopiarColors.SurfaceSubtle)
                                 .border(
                                     width = EuthopiarGlassTokens.HairlineWidth,
                                     color = EuthopiarGlassTokens.HairlineBorder,
@@ -492,97 +487,87 @@ private fun OAuthTrackerConnectDialog(
                             Icon(
                                 imageVector = Icons.Outlined.Close,
                                 contentDescription = "Close ${spec.trackerName} sign-in",
-                                tint = EuthopiarGlassTokens.TextWhite82,
-                                modifier = Modifier.size(16.dp)
+                                tint = EuthopiarColors.TextWhite82,
+                                modifier = Modifier.size(Dimens.iconS)
                             )
                         }
                     }
                 }
 
-                Spacer(modifier = Modifier.height(18.dp))
+                Spacer(modifier = Modifier.height(Dimens.spacing16))
 
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .defaultMinSize(minHeight = 48.dp)
-                        .clip(RoundedCornerShape(EuthopiarGlassTokens.RadiusPill))
+                        .defaultMinSize(minHeight = Dimens.buttonHeight)
+                        .clip(CircleShape)
                         .background(Color.White)
-                        .pluginsPressable(
+                        .pressable(
                             enabled = !isValidating,
-                            scaleDown = 0.97f,
+                            scaleDown = EuthopiarMotionTokens.PressScaleCard,
                             pressedAlpha = 0.90f,
                             role = Role.Button,
                             onClick = onLaunchBrowser
                         )
-                        .padding(horizontal = 18.dp, vertical = 12.dp),
+                        .padding(horizontal = Dimens.spacing20, vertical = Dimens.spacing12),
                     contentAlignment = Alignment.Center
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(Dimens.spacing8)
                     ) {
                         Icon(
                             imageVector = Icons.Outlined.OpenInNew,
                             contentDescription = null,
-                            tint = EuthopiarGlassTokens.TextDark,
-                            modifier = Modifier.size(17.dp)
+                            tint = EuthopiarColors.TextDark,
+                            modifier = Modifier.size(Dimens.iconS)
                         )
                         Text(
                             text = "Continue in browser",
-                            style = EuthopiarGlassTokens.PrimaryButtonText
+                            style = AppGlassTypography.primaryButton,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
 
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(Dimens.spacing12))
 
                 Text(
                     text = spec.browserHelperCopy,
-                    style = TextStyle(
-                        fontFamily = AppFontFamily,
-                        fontWeight = FontWeight.Normal,
-                        fontSize = 12.5.sp,
-                        lineHeight = 18.sp,
-                        color = EuthopiarGlassTokens.TextWhite54
-                    )
+                    style = AppGlassTypography.caption
                 )
 
-                Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(Dimens.spacing16))
 
                 HorizontalDivider(
-                    thickness = EuthopiarGlassTokens.HairlineWidth,
-                    color = EuthopiarGlassTokens.HairlineDivider
+                    thickness = Dimens.HairlineWidth,
+                    color = EuthopiarColors.HairlineDivider
                 )
 
-                Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(Dimens.spacing16))
 
                 Text(
                     text = spec.inputLabel,
-                    style = TextStyle(
-                        fontFamily = AppFontFamily,
-                        fontWeight = FontWeight.Medium,
-                        fontSize = 12.5.sp,
-                        lineHeight = 17.sp,
-                        color = EuthopiarGlassTokens.TextWhite72
-                    )
+                    style = AppTypography.labelMedium.copy(color = EuthopiarColors.TextWhite72)
                 )
 
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(Dimens.spacing8))
 
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .defaultMinSize(minHeight = 48.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(Color.White.copy(alpha = 0.05f))
+                        .defaultMinSize(minHeight = Dimens.minTouchTarget)
+                        .clip(ShapeM)
+                        .background(EuthopiarColors.SurfaceSubtle)
                         .border(
-                            width = if (isInputFocused || !authError.isNullOrBlank()) 1.dp else EuthopiarGlassTokens.HairlineWidth,
+                            width = if (isInputFocused || !authError.isNullOrBlank()) Dimens.StrokeWidth else Dimens.HairlineWidth,
                             color = inputBorderColor,
-                            shape = RoundedCornerShape(14.dp)
+                            shape = ShapeM
                         )
-                        .padding(start = 14.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
+                        .padding(start = Dimens.spacing16, end = Dimens.spacing4),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(Dimens.spacing4)
                 ) {
                     Box(
                         modifier = Modifier.weight(1f),
@@ -591,12 +576,7 @@ private fun OAuthTrackerConnectDialog(
                         if (tokenInput.isEmpty()) {
                             Text(
                                 text = spec.inputPlaceholder,
-                                style = TextStyle(
-                                    fontFamily = AppFontFamily,
-                                    fontWeight = FontWeight.Normal,
-                                    fontSize = 13.5.sp,
-                                    color = EuthopiarGlassTokens.TextWhite42
-                                ),
+                                style = AppTypography.bodyMedium.copy(color = EuthopiarColors.TextWhite42),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -616,7 +596,7 @@ private fun OAuthTrackerConnectDialog(
                                 fontFamily = FontFamily.Monospace,
                                 fontWeight = FontWeight.Normal,
                                 fontSize = 13.sp,
-                                color = EuthopiarGlassTokens.TextWhite96
+                                color = EuthopiarColors.TextWhite96
                             ),
                             cursorBrush = SolidColor(spec.accentColor),
                             modifier = Modifier
@@ -628,10 +608,9 @@ private fun OAuthTrackerConnectDialog(
                     if (tokenInput.isNotEmpty() && !isValidating) {
                         Box(
                             modifier = Modifier
-                                .size(34.dp)
-                                .clip(CircleShape)
-                                .pluginsPressable(
-                                    scaleDown = 0.94f,
+                                .size(Dimens.minTouchTarget)
+                                .pressable(
+                                    scaleDown = EuthopiarMotionTokens.PressScaleCompact,
                                     onClick = {
                                         tokenInput = ""
                                         if (!authError.isNullOrBlank()) {
@@ -644,25 +623,18 @@ private fun OAuthTrackerConnectDialog(
                             Icon(
                                 imageVector = Icons.Outlined.Close,
                                 contentDescription = "Clear field",
-                                tint = EuthopiarGlassTokens.TextWhite54,
-                                modifier = Modifier.size(15.dp)
+                                tint = EuthopiarColors.TextWhite54,
+                                modifier = Modifier.size(Dimens.iconS)
                             )
                         }
                     }
 
-                    Row(
+                    Box(
                         modifier = Modifier
-                            .defaultMinSize(minHeight = 34.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(Color.White.copy(alpha = 0.09f))
-                            .border(
-                                width = EuthopiarGlassTokens.HairlineWidth,
-                                color = Color.White.copy(alpha = 0.14f),
-                                shape = RoundedCornerShape(10.dp)
-                            )
-                            .pluginsPressable(
+                            .defaultMinSize(minHeight = Dimens.minTouchTarget)
+                            .pressable(
                                 enabled = !isValidating,
-                                scaleDown = 0.96f,
+                                scaleDown = EuthopiarMotionTokens.PressScaleCard,
                                 onClick = {
                                     val pasted = clipboardManager.getText()?.text?.trim()
                                     if (!pasted.isNullOrEmpty()) {
@@ -676,25 +648,34 @@ private fun OAuthTrackerConnectDialog(
                                     }
                                 }
                             )
-                            .padding(horizontal = 10.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            .padding(horizontal = Dimens.spacing4),
+                        contentAlignment = Alignment.Center
                     ) {
-                        Icon(
-                            imageVector = Icons.Outlined.ContentPaste,
-                            contentDescription = "Paste code",
-                            tint = EuthopiarGlassTokens.TextWhite82,
-                            modifier = Modifier.size(13.5.dp)
-                        )
-                        Text(
-                            text = "Paste",
-                            style = TextStyle(
-                                fontFamily = AppFontFamily,
-                                fontWeight = FontWeight.Medium,
-                                fontSize = 12.sp,
-                                color = EuthopiarGlassTokens.TextWhite82
+                        Row(
+                            modifier = Modifier
+                                .clip(ShapeS)
+                                .background(EuthopiarColors.SurfaceElevated)
+                                .border(
+                                    width = Dimens.HairlineWidth,
+                                    color = EuthopiarColors.HairlineBorder,
+                                    shape = ShapeS
+                                )
+                                .padding(horizontal = Dimens.spacing12, vertical = Dimens.spacing8),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(Dimens.spacing4)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.ContentPaste,
+                                contentDescription = "Paste code",
+                                tint = EuthopiarColors.TextWhite82,
+                                modifier = Modifier.size(Dimens.iconS)
                             )
-                        )
+                            Text(
+                                text = "Paste",
+                                style = AppTypography.labelMedium.copy(color = EuthopiarColors.TextWhite82),
+                                maxLines = 1
+                            )
+                        }
                     }
                 }
 
@@ -704,136 +685,132 @@ private fun OAuthTrackerConnectDialog(
                         fadeIn(snap())
                     } else {
                         expandVertically(spring(dampingRatio = 1.0f, stiffness = 440f)) +
-                            fadeIn(tween(durationMillis = 160, easing = LinearOutSlowInEasing))
+                            fadeIn(tween(durationMillis = Motion.DurationPopoverEnter, easing = Motion.EaseOutQuint))
                     },
                     exit = if (reduceMotion) {
                         fadeOut(snap())
                     } else {
                         shrinkVertically(spring(dampingRatio = 1.0f, stiffness = 460f)) +
-                            fadeOut(tween(durationMillis = 120))
+                            fadeOut(tween(durationMillis = Motion.DurationPopoverExit))
                     }
                 ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(top = 12.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(Color(0xFFEF4444).copy(alpha = 0.12f))
+                            .padding(top = Dimens.spacing12)
+                            .clip(ShapeM)
+                            .background(EuthopiarColors.DestructiveSurface)
                             .border(
-                                width = EuthopiarGlassTokens.HairlineWidth,
-                                color = Color(0xFFEF4444).copy(alpha = 0.34f),
-                                shape = RoundedCornerShape(12.dp)
+                                width = Dimens.HairlineWidth,
+                                color = EuthopiarColors.DestructiveText.copy(alpha = 0.35f),
+                                shape = ShapeM
                             )
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                            .padding(horizontal = Dimens.spacing12, vertical = Dimens.spacing12),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(Dimens.spacing8)
                     ) {
                         Icon(
                             imageVector = Icons.Outlined.ErrorOutline,
                             contentDescription = null,
-                            tint = Color(0xFFFCA5A5),
-                            modifier = Modifier.size(16.dp)
+                            tint = EuthopiarColors.DestructiveText,
+                            modifier = Modifier.size(Dimens.iconS)
                         )
                         Text(
                             text = authError.orEmpty(),
-                            style = TextStyle(
-                                fontFamily = AppFontFamily,
+                            style = AppTypography.bodySmall.copy(
                                 fontWeight = FontWeight.Normal,
-                                fontSize = 12.5.sp,
-                                lineHeight = 17.sp,
-                                color = Color(0xFFFECACA)
+                                color = EuthopiarColors.DestructiveText
                             )
                         )
                     }
                 }
 
-                Spacer(modifier = Modifier.height(20.dp))
+                Spacer(modifier = Modifier.height(Dimens.spacing20))
 
                 val canSubmit = tokenInput.trim().isNotEmpty() && !isValidating
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(Dimens.spacing12),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Box(
                         modifier = Modifier
                             .weight(0.40f)
-                            .defaultMinSize(minHeight = 48.dp)
-                            .clip(RoundedCornerShape(EuthopiarGlassTokens.RadiusPill))
-                            .background(Color.White.copy(alpha = 0.08f))
+                            .defaultMinSize(minHeight = Dimens.buttonHeight)
+                            .clip(CircleShape)
+                            .background(EuthopiarColors.SurfaceSubtle)
                             .border(
-                                width = EuthopiarGlassTokens.HairlineWidth,
-                                color = EuthopiarGlassTokens.HairlineBorder,
-                                shape = RoundedCornerShape(EuthopiarGlassTokens.RadiusPill)
+                                width = Dimens.HairlineWidth,
+                                color = EuthopiarColors.HairlineBorder,
+                                shape = CircleShape
                             )
-                            .pluginsPressable(
+                            .pressable(
                                 enabled = !isValidating,
-                                scaleDown = 0.97f,
+                                scaleDown = EuthopiarMotionTokens.PressScaleCard,
                                 role = Role.Button,
                                 onClick = onDismiss
                             )
-                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                            .padding(horizontal = Dimens.spacing12, vertical = Dimens.spacing12),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
                             text = "Cancel",
-                            style = EuthopiarGlassTokens.SecondaryButtonText,
-                            maxLines = 1
+                            style = AppGlassTypography.secondaryButton,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
 
                     Box(
                         modifier = Modifier
                             .weight(0.60f)
-                            .defaultMinSize(minHeight = 48.dp)
-                            .clip(RoundedCornerShape(EuthopiarGlassTokens.RadiusPill))
+                            .defaultMinSize(minHeight = Dimens.buttonHeight)
+                            .clip(CircleShape)
                             .background(
                                 if (canSubmit || isValidating) {
                                     Color.White
                                 } else {
-                                    Color.White.copy(alpha = 0.14f)
+                                    EuthopiarColors.SurfaceSelected
                                 }
                             )
-                            .pluginsPressable(
+                            .pressable(
                                 enabled = canSubmit,
-                                scaleDown = 0.97f,
+                                scaleDown = EuthopiarMotionTokens.PressScaleCard,
                                 pressedAlpha = 0.90f,
                                 role = Role.Button,
                                 onClick = extractAndSubmit
                             )
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                            .padding(horizontal = Dimens.spacing16, vertical = Dimens.spacing12),
                         contentAlignment = Alignment.Center
                     ) {
                         if (isValidating) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                horizontalArrangement = Arrangement.spacedBy(Dimens.spacing8)
                             ) {
                                 CircularProgressIndicator(
-                                    modifier = Modifier.size(16.dp),
-                                    color = EuthopiarGlassTokens.TextDark,
+                                    modifier = Modifier.size(Dimens.iconS),
+                                    color = EuthopiarColors.TextDark,
                                     strokeWidth = 2.dp
                                 )
                                 Text(
                                     text = "Verifying…",
-                                    style = EuthopiarGlassTokens.PrimaryButtonText,
+                                    style = AppGlassTypography.primaryButton,
                                     maxLines = 1
                                 )
                             }
                         } else {
                             Text(
                                 text = "Verify & link",
-                                style = TextStyle(
-                                    fontFamily = AppFontFamily,
-                                    fontWeight = FontWeight.SemiBold,
-                                    fontSize = 14.5.sp,
+                                style = AppGlassTypography.primaryButton.copy(
                                     color = if (canSubmit) {
-                                        EuthopiarGlassTokens.TextDark
+                                        EuthopiarColors.TextDark
                                     } else {
-                                        EuthopiarGlassTokens.TextWhite42
+                                        EuthopiarColors.TextWhite42
                                     }
                                 ),
-                                maxLines = 1
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }

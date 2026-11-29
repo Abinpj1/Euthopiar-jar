@@ -1,47 +1,36 @@
 package com.euthopiar.ui.home
 
 import androidx.compose.animation.Crossfade
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.foundation.layout.width
 import com.euthopiar.ui.theme.LocalReduceMotion
-import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import com.euthopiar.ui.theme.rememberWindowDimensions
 import androidx.compose.runtime.getValue
@@ -63,7 +52,6 @@ import com.euthopiar.core.registry.PluginRegistry
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Extension
 import com.euthopiar.ui.components.EmptyState
-import com.euthopiar.ui.components.AppFilterChip
 import com.euthopiar.ui.components.SnapWheelSelector
 import com.euthopiar.ui.components.CompactErrorState
 import com.euthopiar.ui.components.ContentRow
@@ -74,9 +62,7 @@ import com.euthopiar.ui.details.sheets.MediaDetailsActionSheet
 import com.euthopiar.ui.details.sheets.SheetScreen
 import com.euthopiar.ui.components.rememberHeroStretchState
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.zIndex
 import com.euthopiar.ui.components.LocalSnackbarController
-import com.euthopiar.ui.components.MediaQuickActionsSheet
 import com.euthopiar.ui.components.OfflineBanner
 import com.euthopiar.ui.library.components.AddToPlaylistSheet
 import com.euthopiar.ui.longpress.LongPressHost
@@ -94,14 +80,16 @@ import com.euthopiar.data.update.AppUpdateManager
 import com.euthopiar.data.update.UpdateCheckState
 import kotlinx.coroutines.flow.first
 import com.euthopiar.ui.navigation.ObserveScrollForNavbar
-import com.euthopiar.ui.theme.Accent
 import com.euthopiar.ui.theme.adaptiveHorizontalSafePadding
 import com.euthopiar.ui.theme.LocalAmoledMode
-import com.euthopiar.ui.theme.AppTypography
-import com.euthopiar.ui.theme.SurfaceMid
-import com.euthopiar.ui.theme.Background
+import com.euthopiar.ui.theme.LocalNavigationLayout
 import com.euthopiar.ui.theme.Dimens
+import com.euthopiar.ui.theme.EuthopiarColors
 import com.euthopiar.ui.theme.Motion
+import com.euthopiar.ui.theme.gpuStaggeredEntrance
+import com.euthopiar.ui.theme.headerMotionGraphics
+import com.euthopiar.ui.theme.LiquidBackdropController
+import com.euthopiar.ui.theme.liquidBackdropSource
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -112,6 +100,7 @@ fun HomeScreen(
     onNavigateToPluginManager: (() -> Unit)? = null,
     viewModel: HomeViewModel = viewModel(),
     registry: PluginRegistry = PluginRegistry.Default,
+    liquidBackdropController: LiquidBackdropController? = null,
     modifier: Modifier = Modifier
 ) {
     val uiState by viewModel.uiState.collectAsState()
@@ -231,6 +220,7 @@ fun HomeScreen(
     val lazyListState = rememberLazyListState()
     val navbarVisible = com.euthopiar.ui.navigation.LocalNavbarVisible.current
     val shouldHideHomeNavbar = showUpdateDialog ||
+        showDonationDialog ||
         quickActionItem != null ||
         addToPlaylistMedia != null ||
         watchlistSheetMedia != null
@@ -298,16 +288,23 @@ fun HomeScreen(
     }
     val headerScrollFraction by remember {
         derivedStateOf {
-            val t = (heroScrollOffsetPx / with(density) { 140.dp.toPx() }).coerceIn(0f, 1f)
-            // Smootherstep S(t) = 6t^5 - 15t^4 + 10t^3 ensures zero derivative at both ends (no start/end snap)
-            t * t * t * (t * (t * 6f - 15f) + 10f)
+            com.euthopiar.ui.theme.EuthopiarHeaderTokens.scrollRevealFraction(
+                scrollOffsetPx = heroScrollOffsetPx,
+                distancePx = with(density) {
+                    com.euthopiar.ui.theme.EuthopiarHeaderTokens.ScrollTransitionDistance.toPx()
+                }
+            )
         }
     }
 
     val homeHazeState = rememberHazeState()
 
     val isAmoled = LocalAmoledMode.current
-    val screenBg = if (isAmoled) Color.Black else Background
+    val isReducedMotion = LocalReduceMotion.current
+    val screenBg = if (isAmoled) EuthopiarColors.AmoledBackground else EuthopiarColors.Background
+    val navLayout = LocalNavigationLayout.current
+    val isIgnitionActive by com.euthopiar.ui.splash.AppLaunchCoordinator.isIgnitionActive.collectAsState()
+    val revealedRowKeys = remember { mutableSetOf<Any>() }
 
     CompositionLocalProvider(LocalLongPressHazeState provides homeHazeState) {
         Box(
@@ -315,34 +312,41 @@ fun HomeScreen(
                 .fillMaxSize()
                 .background(screenBg)
         ) {
-            // Screen content behind the sheet (marked as hazeSource with screenBg for uniform non-patchy blur)
+            // Screen content behind the sheet & sticky header (single shared Haze + GPU backdrop source).
+            // Place background INSIDE hazeSource/liquidBackdropSource so captured layers stay opaque (alpha = 1).
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(screenBg)
                     .hazeSource(state = homeHazeState)
+                    .liquidBackdropSource(
+                        controller = liquidBackdropController,
+                        active = liquidBackdropController != null
+                    )
+                    .background(screenBg)
             ) {
         Crossfade(
             targetState = uiState,
-            animationSpec = tween(durationMillis = Motion.DurationEmphasized),
+            animationSpec = if (isReducedMotion || isIgnitionActive) {
+                snap()
+            } else {
+                tween(durationMillis = Motion.DurationEnter, easing = Motion.EaseOutQuint)
+            },
             label = "HomeScreenTransition"
         ) { state ->
             when (state) {
                 is HomeUiState.Loading -> {
-                    // Keep canvas quiet obsidian; never flash wireframe skeleton
+                    // Keep canvas quiet obsidian; show subtle spinner once splash ignition completes
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
                             .background(screenBg),
                         contentAlignment = Alignment.Center
                     ) {
-                        val isIgnitionActive by com.euthopiar.ui.splash.AppLaunchCoordinator.isIgnitionActive.collectAsState()
-                        val hasCompletedInitialLaunch = com.euthopiar.ui.splash.AppLaunchCoordinator.hasCompletedInitialLaunch
-                        if (!isIgnitionActive && hasCompletedInitialLaunch) {
+                        if (!isIgnitionActive) {
                             CircularProgressIndicator(
                                 modifier = Modifier.size(28.dp),
-                                color = Color.White.copy(alpha = 0.65f),
-                                strokeWidth = 2.dp
+                                color = EuthopiarColors.TextWhite72,
+                                strokeWidth = Dimens.spacing2
                             )
                         }
                     }
@@ -350,7 +354,10 @@ fun HomeScreen(
 
                 is HomeUiState.Error -> {
                     Box(
-                        modifier = Modifier.fillMaxSize(),
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .adaptiveHorizontalSafePadding()
+                            .padding(bottom = navLayout.recommendedBottomContentPadding),
                         contentAlignment = Alignment.Center
                     ) {
                         if (state.error is com.euthopiar.ui.util.UserError.NoSources) {
@@ -373,7 +380,10 @@ fun HomeScreen(
                 is HomeUiState.Success -> {
                     if (state.filteredRows.isEmpty() && state.heroItems.isEmpty()) {
                         Box(
-                            modifier = Modifier.fillMaxSize(),
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .adaptiveHorizontalSafePadding()
+                                .padding(bottom = navLayout.recommendedBottomContentPadding),
                             contentAlignment = Alignment.Center
                         ) {
                             EmptyState(
@@ -430,12 +440,6 @@ fun HomeScreen(
                         Modifier
                     }
 
-                    val isReducedMotion = LocalReduceMotion.current
-                    var isFirstHomeComposition by remember { mutableStateOf(true) }
-                    LaunchedEffect(Unit) {
-                        isFirstHomeComposition = false
-                    }
-
                     val currentTabIndex = state.availableTabs.indexOf(selectedTab).coerceAtLeast(0)
                     val rowsForTab = state.rowsByTab[selectedTab] ?: displayContentRows
                     val rankedTop10 = remember(rowsForTab) {
@@ -470,12 +474,12 @@ fun HomeScreen(
                         modifier = Modifier.fillMaxSize()
                     ) {
 
+                        val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
                         val lazyTopPadding = if (state.heroItems.isEmpty()) {
-                            Dimens.spacing48 + 56.dp
+                            statusBarTop + Dimens.spacing56 + Dimens.spacing16
                         } else {
                             0.dp
                         }
-                        val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
                         @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
                         androidx.compose.runtime.CompositionLocalProvider(
@@ -489,35 +493,36 @@ fun HomeScreen(
                                     .then(heroStretchModifier)
                             ) {
                             // 1. Apple TV Style Hero Carousel
-                            item(key = "hero_carousel", contentType = "hero") {
-                                HeroCarousel(
-                                    items = state.heroItems,
-                                    pagerState = pagerState,
-                                    bookmarkedIds = bookmarkedIds,
-                                    playbackMap = playbackHistoryMap,
-                                    onPlayClick = { item, history ->
-                                        if (onPlayHero != null) {
-                                            onPlayHero(item, history)
-                                        } else if (history != null && onContinueWatchingClick != null) {
-                                            onContinueWatchingClick(history)
-                                        } else {
-                                            onMediaClick(item)
-                                        }
-                                    },
-                                    onDetailsClick = { onMediaClick(it) },
-                                    onBookmarkClick = { watchlistSheetMedia = it },
-                                    isOffScreen = isHeroOffScreen,
-                                    isFeedScrolling = { isFeedScrolling },
-                                    playFocusRequester = heroPlayFocusRequester,
-                                    stretchPx = { heroStretchState.stretchPx },
-                                    scrollOffsetPx = { heroScrollOffsetPx }
-                                )
+                            if (state.heroItems.isNotEmpty()) {
+                                item(key = "hero_carousel", contentType = "hero") {
+                                    HeroCarousel(
+                                        items = state.heroItems,
+                                        pagerState = pagerState,
+                                        bookmarkedIds = bookmarkedIds,
+                                        playbackMap = playbackHistoryMap,
+                                        onPlayClick = { item, history ->
+                                            if (onPlayHero != null) {
+                                                onPlayHero(item, history)
+                                            } else if (history != null && onContinueWatchingClick != null) {
+                                                onContinueWatchingClick(history)
+                                            } else {
+                                                onMediaClick(item)
+                                            }
+                                        },
+                                        onDetailsClick = { onMediaClick(it) },
+                                        onBookmarkClick = { watchlistSheetMedia = it },
+                                        isOffScreen = isHeroOffScreen,
+                                        isFeedScrolling = { isFeedScrolling },
+                                        playFocusRequester = heroPlayFocusRequester,
+                                        stretchPx = { heroStretchState.stretchPx },
+                                        scrollOffsetPx = { heroScrollOffsetPx }
+                                    )
+                                }
                             }
 
                             // 2. Category Snap Wheel Selector
                             if (state.availableTabs.size > 1) {
                                 item(key = "category_tabs", contentType = "snap_wheel") {
-                                    val currentTabIndex = state.availableTabs.indexOf(selectedTab).coerceAtLeast(0)
                                     SnapWheelSelector(
                                         options = state.availableTabs.map { it.label },
                                         selectedIndex = currentTabIndex,
@@ -533,189 +538,157 @@ fun HomeScreen(
                                 }
                             }
 
-                            if (contentRowsForTab.isEmpty() && state.heroItems.isEmpty()) {
-                                item(key = "empty_catalog_loading", contentType = "loader") {
+                            // 3. Continue Watching Row
+                            if (continueWatching.isNotEmpty()) {
+                                item(key = "continue_watching", contentType = "continue_watching") {
+                                    ContinueWatchingRow(
+                                        items = continueWatching,
+                                        sectionLabelStyle = sectionLabelStyle,
+                                        onItemClick = { item ->
+                                            if (onContinueWatchingClick != null) {
+                                                onContinueWatchingClick(item)
+                                            } else {
+                                                val type = if (item.seasonNumber != null) {
+                                                    com.euthopiar.core.model.MediaType.TV_SERIES
+                                                } else {
+                                                    com.euthopiar.core.model.MediaType.MOVIE
+                                                }
+                                                onMediaClick(
+                                                    MediaItem(
+                                                        id = item.mediaId,
+                                                        title = item.title,
+                                                        url = "",
+                                                        posterUrl = item.posterUrl,
+                                                        backdropUrl = item.backdropUrl,
+                                                        type = type
+                                                    )
+                                                )
+                                            }
+                                        },
+                                        onDeleteItem = { item ->
+                                            viewModel.removeFromContinueWatchingWithUndo(item.id) { undo ->
+                                                snackbarController.show(
+                                                    message = "Removed from Continue Watching",
+                                                    actionLabel = "Undo",
+                                                    durationMillis = 5000L
+                                                ) { undo() }
+                                            }
+                                        },
+                                        onClearAll = {
+                                            viewModel.clearContinueWatchingWithUndo { undo ->
+                                                snackbarController.show(
+                                                    message = "Cleared Continue Watching",
+                                                    actionLabel = "Undo",
+                                                    durationMillis = 5000L
+                                                ) { undo() }
+                                            }
+                                        },
+                                        modifier = Modifier.gpuStaggeredEntrance(
+                                            key = "persistent_continue_watching",
+                                            index = 0,
+                                            revealedKeys = revealedRowKeys
+                                        )
+                                    )
+                                }
+                            }
+
+                            // 3.5 My List / Watchlist Row
+                            if (watchlistItems.isNotEmpty()) {
+                                item(key = "watchlist_row", contentType = "watchlist") {
+                                    ContentRow(
+                                        row = com.euthopiar.core.model.CatalogRow(
+                                            title = "My List",
+                                            items = watchlistItems,
+                                            subtitle = "Your saved movies & shows",
+                                            eyebrow = "Watchlist"
+                                        ),
+                                        sectionLabelStyle = sectionLabelStyle,
+                                        onItemClick = { onMediaClick(it) },
+                                        onItemLongClick = { quickActionItem = it },
+                                        modifier = Modifier.gpuStaggeredEntrance(
+                                            key = "persistent_watchlist",
+                                            index = 1,
+                                            revealedKeys = revealedRowKeys
+                                        )
+                                    )
+                                }
+                            }
+
+                            // 4. Universal TMDB Top 10 today Row
+                            if (topTenForTab.isNotEmpty()) {
+                                item(key = "universal_top_10", contentType = "top_10") {
+                                    TopTenRow(
+                                        title = "Top 10 today",
+                                        items = topTenForTab,
+                                        style = top10Style,
+                                        sectionLabelStyle = sectionLabelStyle,
+                                        subtitle = "Updated daily",
+                                        eyebrow = "This week",
+                                        onItemClick = { onMediaClick(it) },
+                                        onItemLongClick = { quickActionItem = it },
+                                        modifier = Modifier.gpuStaggeredEntrance(
+                                            key = "top_10_$selectedTab",
+                                            index = 2,
+                                            revealedKeys = revealedRowKeys
+                                        )
+                                    )
+                                }
+                            }
+
+                            // 5. Multi-Category Content Rows (Progressively Loaded & Virtualized)
+                            itemsIndexed(
+                                items = contentRowsForTab,
+                                key = { _, row -> "stremio_${row.title}_${row.subtitle.orEmpty()}_${row.eyebrow.orEmpty()}" },
+                                contentType = { _, _ -> "catalog_row" }
+                            ) { index, row ->
+                                val rowKey = "${selectedTab}_${row.title}_${row.subtitle.orEmpty()}"
+                                val stagger = index + 3
+                                if (row.items.isEmpty()) {
+                                    CompactErrorState(
+                                        message = "Could not load ${row.title}",
+                                        onRetry = { viewModel.refreshCatalog() },
+                                        modifier = Modifier.gpuStaggeredEntrance(
+                                            key = rowKey,
+                                            index = stagger,
+                                            revealedKeys = revealedRowKeys
+                                        )
+                                    )
+                                } else {
+                                    ContentRow(
+                                        row = row,
+                                        sectionLabelStyle = sectionLabelStyle,
+                                        onItemClick = { onMediaClick(it) },
+                                        onItemLongClick = { quickActionItem = it },
+                                        modifier = Modifier.gpuStaggeredEntrance(
+                                            key = rowKey,
+                                            index = stagger,
+                                            revealedKeys = revealedRowKeys
+                                        )
+                                    )
+                                }
+                            }
+
+                            // Progressive rail loading indicator if more rails are fetching
+                            if (isProgressiveLoading) {
+                                item(key = "progressive_rail_loader", contentType = "loader") {
                                     Box(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .height(240.dp),
+                                            .height(80.dp),
                                         contentAlignment = Alignment.Center
                                     ) {
                                         CircularProgressIndicator(
-                                            color = Color.White,
-                                            trackColor = Color.White.copy(alpha = 0.2f),
-                                            strokeWidth = 3.dp
+                                            color = EuthopiarColors.TextWhite72,
+                                            strokeWidth = Dimens.spacing2,
+                                            modifier = Modifier.size(28.dp)
                                         )
-                                    }
-                                }
-                            } else {
-                                // 3. Continue Watching Row
-                                if (continueWatching.isNotEmpty()) {
-                                    item(key = "continue_watching", contentType = "continue_watching") {
-                                        ContinueWatchingRow(
-                                            items = continueWatching,
-                                            sectionLabelStyle = sectionLabelStyle,
-                                            onItemClick = { item ->
-                                                if (onContinueWatchingClick != null) {
-                                                    onContinueWatchingClick(item)
-                                                } else {
-                                                    val type = if (item.seasonNumber != null) {
-                                                        com.euthopiar.core.model.MediaType.TV_SERIES
-                                                    } else {
-                                                        com.euthopiar.core.model.MediaType.MOVIE
-                                                    }
-                                                    onMediaClick(
-                                                        MediaItem(
-                                                            id = item.mediaId,
-                                                            title = item.title,
-                                                            url = "",
-                                                            posterUrl = item.posterUrl,
-                                                            backdropUrl = item.backdropUrl,
-                                                            type = type
-                                                        )
-                                                    )
-                                                }
-                                            },
-                                            onDeleteItem = { item ->
-                                                viewModel.removeFromContinueWatchingWithUndo(item.id) { undo ->
-                                                    snackbarController.show(
-                                                        message = "Removed from Continue Watching",
-                                                        actionLabel = "Undo",
-                                                        durationMillis = 5000L
-                                                    ) { undo() }
-                                                }
-                                            },
-                                            onClearAll = {
-                                                viewModel.clearContinueWatchingWithUndo { undo ->
-                                                    snackbarController.show(
-                                                        message = "Cleared Continue Watching",
-                                                        actionLabel = "Undo",
-                                                        durationMillis = 5000L
-                                                    ) { undo() }
-                                                }
-                                            },
-                                            modifier = Modifier.staggeredEntrance(
-                                                tabKey = "persistent_home_rows",
-                                                rowIndex = 0,
-                                                isEntering = true,
-                                                isFirstComposition = isFirstHomeComposition,
-                                                reduceMotion = isReducedMotion
-                                            )
-                                        )
-                                    }
-                                }
-
-                                // 3.5 My List / Watchlist Row (UX Guide §4)
-                                if (watchlistItems.isNotEmpty()) {
-                                    item(key = "watchlist_row", contentType = "watchlist") {
-                                        ContentRow(
-                                            row = com.euthopiar.core.model.CatalogRow(
-                                                title = "My List",
-                                                items = watchlistItems,
-                                                subtitle = "Your saved movies & shows",
-                                                eyebrow = "MY LIST"
-                                            ),
-                                            sectionLabelStyle = sectionLabelStyle,
-                                            onItemClick = { onMediaClick(it) },
-                                            onItemLongClick = { quickActionItem = it },
-                                            modifier = Modifier.staggeredEntrance(
-                                                tabKey = "persistent_home_rows",
-                                                rowIndex = 1,
-                                                isEntering = true,
-                                                isFirstComposition = isFirstHomeComposition,
-                                                reduceMotion = isReducedMotion
-                                            )
-                                        )
-                                    }
-                                }
-
-                                // 4. Universal TMDB Top 10 today Row (Bridged across all plugins)
-                                if (topTenForTab.isNotEmpty()) {
-                                    item(key = "universal_top_10", contentType = "top_10") {
-                                        TopTenRow(
-                                            title = "Top 10 today",
-                                            items = topTenForTab,
-                                            style = top10Style,
-                                            sectionLabelStyle = sectionLabelStyle,
-                                            subtitle = "Updated daily",
-                                            eyebrow = "THIS WEEK",
-                                            onItemClick = { onMediaClick(it) },
-                                            onItemLongClick = { quickActionItem = it },
-                                            modifier = Modifier.staggeredEntrance(
-                                                tabKey = selectedTab,
-                                                rowIndex = 2,
-                                                isEntering = true,
-                                                isFirstComposition = isFirstHomeComposition,
-                                                reduceMotion = isReducedMotion
-                                            )
-                                        )
-                                    }
-                                }
-
-                                // 5. Multi-Category Content Rows (Progressively Loaded & Virtualized)
-                                itemsIndexed(
-                                    items = contentRowsForTab,
-                                    key = { _, row -> "stremio_${row.title}_${row.subtitle.orEmpty()}_${row.eyebrow.orEmpty()}" },
-                                    contentType = { _, _ -> "catalog_row" }
-                                ) { index, row ->
-                                    val stagger = index + 3
-                                    if (row.items.isEmpty()) {
-                                        CompactErrorState(
-                                            message = "Could not load ${row.title}",
-                                            onRetry = { viewModel.refreshCatalog() },
-                                            modifier = Modifier.staggeredEntrance(
-                                                tabKey = selectedTab,
-                                                rowIndex = stagger,
-                                                isEntering = true,
-                                                isFirstComposition = isFirstHomeComposition,
-                                                reduceMotion = isReducedMotion
-                                            )
-                                        )
-                                    } else {
-                                        ContentRow(
-                                            row = row,
-                                            sectionLabelStyle = sectionLabelStyle,
-                                            onItemClick = { onMediaClick(it) },
-                                            onItemLongClick = { quickActionItem = it },
-                                            modifier = Modifier.staggeredEntrance(
-                                                tabKey = selectedTab,
-                                                rowIndex = stagger,
-                                                isEntering = true,
-                                                isFirstComposition = isFirstHomeComposition,
-                                                reduceMotion = isReducedMotion
-                                            )
-                                        )
-                                    }
-                                }
-
-                                // Progressive rail loading indicator if more rails are fetching
-                                if (isProgressiveLoading) {
-                                    item(key = "progressive_rail_loader", contentType = "loader") {
-                                        Box(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .height(80.dp),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            CircularProgressIndicator(
-                                                color = Color.White.copy(alpha = 0.7f),
-                                                strokeWidth = 2.dp,
-                                                modifier = Modifier.size(28.dp)
-                                            )
-                                        }
                                     }
                                 }
                             }
 
-                            // Bottom Spacer for Navigation Bar clearance (dynamic system insets)
+                            // Bottom Spacer for Navigation Bar clearance (from LocalNavigationLayout)
                             item(key = "home_bottom_spacer", contentType = "spacer") {
-                                val navLayout = com.euthopiar.ui.theme.LocalNavigationLayout.current
-                                val bottomSpacerHeight = if (navLayout.hasBottomNav) {
-                                    Dimens.navBarHeight + navBarBottom + Dimens.spacing16
-                                } else {
-                                    navBarBottom + Dimens.spacing24
-                                }
-                                Spacer(modifier = Modifier.height(bottomSpacerHeight))
+                                Spacer(modifier = Modifier.height(navLayout.recommendedBottomContentPadding))
                             }
                         }
                     }
@@ -723,14 +696,15 @@ fun HomeScreen(
             }
         }
     }
-}
-} // Close Box(hazeSource)
+    }
+    } // Close Box(hazeSource)
 
         val isPreviewActive = quickActionItem != null
-        val headerAlpha by animateFloatAsState(
-            targetValue = if (isPreviewActive) 0f else 1f,
-            animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
-            label = "HeaderPreviewAlpha"
+        val activeGlassStyle = com.euthopiar.ui.theme.LocalGlassStyle.current
+        val headerVisibilityProgress = com.euthopiar.ui.theme.animateHeaderVisibilityProgress(
+            visible = !isPreviewActive,
+            glassStyle = activeGlassStyle,
+            reduceMotion = isReducedMotion
         )
 
         // Pinned Top Header Bar, Offline Banner & Update Banner (outside hazeSource, samples homeHazeState)
@@ -738,16 +712,20 @@ fun HomeScreen(
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .fillMaxWidth()
-                .graphicsLayer {
-                    alpha = headerAlpha
-                }
+                .headerMotionGraphics(
+                    progress = headerVisibilityProgress,
+                    isAppearing = !isPreviewActive,
+                    glassStyle = activeGlassStyle,
+                    reduceMotion = isReducedMotion
+                )
         ) {
             TopHeaderBar(
                 registry = registry,
                 scrollFraction = { headerScrollFraction },
                 hazeState = if (isPreviewActive) null else homeHazeState,
                 hasUpdateAvailable = updateState is UpdateCheckState.UpdateAvailable,
-                onUpdateBadgeClick = { showUpdateDialog = true }
+                onUpdateBadgeClick = { showUpdateDialog = true },
+                liquidBackdropController = if (isPreviewActive) null else liquidBackdropController
             )
             Box(modifier = Modifier.adaptiveHorizontalSafePadding()) {
                 OfflineBanner()
@@ -893,13 +871,48 @@ fun HomeScreen(
         )
     }
 
-    // Application Update Information Popup
-    if (showUpdateDialog) {
-        val available = updateState as? UpdateCheckState.UpdateAvailable
-        if (available != null) {
+    val homeOverlayHost = com.euthopiar.ui.components.LocalGlassOverlayHost.current
+    val availableUpdateRelease = (updateState as? UpdateCheckState.UpdateAvailable)?.release
+    val availableUpdateCurrentVersion = (updateState as? UpdateCheckState.UpdateAvailable)?.currentVersion.orEmpty()
+
+    if (homeOverlayHost != null) {
+        com.euthopiar.ui.components.RegisterInWindowGlassOverlay(
+            host = homeOverlayHost,
+            key = "home_update_info_dialog",
+            visible = showUpdateDialog && availableUpdateRelease != null
+        ) { hostHaze ->
+            if (availableUpdateRelease != null) {
+                UpdateInfoDialog(
+                    release = availableUpdateRelease,
+                    currentVersion = availableUpdateCurrentVersion,
+                    downloadState = downloadState,
+                    hazeState = hostHaze ?: homeHazeState,
+                    onDismiss = { showUpdateDialog = false },
+                    onDownloadAndInstall = { rel -> updateManager.downloadAndInstallUpdate(rel) },
+                    onTriggerInstall = { file, fallbackUrl -> updateManager.triggerInstallApk(file, fallbackUrl) },
+                    onSkipVersion = { version ->
+                        updateManager.skipVersion(version)
+                        showUpdateDialog = false
+                    }
+                )
+            }
+        }
+        com.euthopiar.ui.components.RegisterInWindowGlassOverlay(
+            host = homeOverlayHost,
+            key = "home_donation_reminder_dialog",
+            visible = showDonationDialog && !showUpdateDialog
+        ) { hostHaze ->
+            DonationReminderDialog(
+                hazeState = hostHaze ?: homeHazeState,
+                onDismiss = { showDonationDialog = false }
+            )
+        }
+    } else {
+        // Application Update Information Popup
+        if (showUpdateDialog && availableUpdateRelease != null) {
             UpdateInfoDialog(
-                release = available.release,
-                currentVersion = available.currentVersion,
+                release = availableUpdateRelease,
+                currentVersion = availableUpdateCurrentVersion,
                 downloadState = downloadState,
                 hazeState = homeHazeState,
                 onDismiss = { showUpdateDialog = false },
@@ -911,48 +924,18 @@ fun HomeScreen(
                 }
             )
         }
-    }
 
-    // Home Donation Reminder Popup
-    if (showDonationDialog && !showUpdateDialog) {
-        DonationReminderDialog(
-            hazeState = homeHazeState,
-            onDismiss = { showDonationDialog = false }
-        )
+        // Home Donation Reminder Popup
+        if (showDonationDialog && !showUpdateDialog) {
+            DonationReminderDialog(
+                hazeState = homeHazeState,
+                onDismiss = { showDonationDialog = false }
+            )
+        }
     }
 } // Close outer Box
 } // Close CompositionLocalProvider
 } // Close fun HomeScreen
-
-@Composable
-private fun Modifier.staggeredEntrance(
-    tabKey: Any,
-    rowIndex: Int,
-    isEntering: Boolean,
-    isFirstComposition: Boolean,
-    reduceMotion: Boolean
-): Modifier {
-    if (reduceMotion || !isEntering || rowIndex >= 6) return this
-
-    val animatable = remember(tabKey, rowIndex) { Animatable(0f) }
-    LaunchedEffect(tabKey, rowIndex) {
-        delay(rowIndex * 35L)
-        animatable.animateTo(
-            targetValue = 1f,
-            animationSpec = tween(durationMillis = 240, easing = CubicBezierEasing(0.23f, 1f, 0.32f, 1f))
-        )
-    }
-
-    val density = androidx.compose.ui.platform.LocalDensity.current
-    val translateYPx = with(density) { 10.dp.toPx() }
-
-    return this.graphicsLayer {
-        val progress = animatable.value
-        alpha = progress
-        translationY = (1f - progress) * translateYPx
-    }
-}
-
 
 /**
  * Deduplicates content cards across the Top 10 row and the first [maxRowsToFilter] catalog rows.

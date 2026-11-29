@@ -29,7 +29,9 @@ import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import com.euthopiar.data.profile.AvatarPreset
 import com.euthopiar.data.profile.CustomAvatarRepository
-import com.euthopiar.ui.theme.SurfaceLow
+import com.euthopiar.ui.theme.Dimens
+import com.euthopiar.ui.theme.EuthopiarColors
+import com.euthopiar.ui.theme.EuthopiarGlassTokens
 
 /**
  * Universal circular profile avatar component for Euthopiar.
@@ -40,7 +42,7 @@ import com.euthopiar.ui.theme.SurfaceLow
 fun ProfileAvatarImage(
     avatarId: String,
     modifier: Modifier = Modifier,
-    size: Dp = 48.dp,
+    size: Dp = Dimens.spacing48,
     borderColor: Color? = null,
     borderWidth: Dp = 2.dp,
     contentDescription: String? = "Profile Avatar",
@@ -87,24 +89,11 @@ fun ProfileAvatarImage(
                     Modifier
                 }
             )
-            .background(SurfaceLow),
+            .background(EuthopiarColors.SurfaceLow),
         contentAlignment = Alignment.Center,
     ) {
         if (avatarId.isBlank()) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color.White.copy(alpha = 0.07f))
-                    .border(0.5.dp, Color.White.copy(alpha = 0.16f), CircleShape),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.Person,
-                    contentDescription = contentDescription,
-                    tint = Color.White.copy(alpha = 0.50f),
-                    modifier = Modifier.size(size * 0.5f)
-                )
-            }
+            AvatarPlaceholderBox(size = size, contentDescription = contentDescription)
         } else if (legacyPresetRes != null) {
             Image(
                 painter = painterResource(id = legacyPresetRes),
@@ -115,20 +104,7 @@ fun ProfileAvatarImage(
         } else if (imageModel != null) {
             var isLoadError by remember(imageModel) { mutableStateOf(false) }
             if (isLoadError) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(Color.White.copy(alpha = 0.07f))
-                        .border(0.5.dp, Color.White.copy(alpha = 0.16f), CircleShape),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Person,
-                        contentDescription = contentDescription,
-                        tint = Color.White.copy(alpha = 0.50f),
-                        modifier = Modifier.size(size * 0.5f)
-                    )
-                }
+                AvatarPlaceholderBox(size = size, contentDescription = contentDescription)
             } else {
                 AsyncImage(
                     model = ImageRequest.Builder(context)
@@ -141,20 +117,28 @@ fun ProfileAvatarImage(
                 )
             }
         } else {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color.White.copy(alpha = 0.07f))
-                    .border(0.5.dp, Color.White.copy(alpha = 0.16f), CircleShape),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.Person,
-                    contentDescription = contentDescription,
-                    tint = Color.White.copy(alpha = 0.50f),
-                    modifier = Modifier.size(size * 0.5f)
-                )
-            }
+            AvatarPlaceholderBox(size = size, contentDescription = contentDescription)
         }
+    }
+}
+
+@Composable
+private fun AvatarPlaceholderBox(
+    size: Dp,
+    contentDescription: String?
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(EuthopiarColors.SurfaceSubtle)
+            .border(EuthopiarGlassTokens.HairlineWidth, EuthopiarGlassTokens.HairlineBorder, CircleShape),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = Icons.Outlined.Person,
+            contentDescription = contentDescription,
+            tint = EuthopiarColors.TextWhite54,
+            modifier = Modifier.size(size * 0.5f)
+        )
     }
 }

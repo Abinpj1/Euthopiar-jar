@@ -57,10 +57,12 @@ import com.euthopiar.core.model.StreamSource
 import com.euthopiar.data.tv.TvCompanionManager
 import com.euthopiar.data.tv.TvConnectionState
 import com.euthopiar.data.tv.TvHandoffPayload
-import com.euthopiar.ui.components.AppBottomSheet
 import com.euthopiar.ui.components.LocalSnackbarController
 import com.euthopiar.ui.icons.LucideIcons
-import com.euthopiar.ui.theme.HairlineWidth
+import com.euthopiar.ui.theme.AppGlassTypography
+import com.euthopiar.ui.theme.Dimens
+import com.euthopiar.ui.theme.EuthopiarColors
+import com.euthopiar.ui.theme.tabularNumbers
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -96,13 +98,13 @@ fun CastPickerSheet(
         tvManager.refreshDiscovery()
     }
 
-    AppBottomSheet(onDismissRequest = onDismiss) {
+    PlayerGlassModalSheet(onDismissRequest = onDismiss) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 24.dp)
-                .padding(bottom = 32.dp)
+                .padding(horizontal = Dimens.spacing24)
+                .padding(bottom = Dimens.spacing32)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -112,13 +114,17 @@ fun CastPickerSheet(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = stringResource(R.string.cast_title),
-                        style = PlayerTokens.SheetHeadline.copy(fontSize = 20.sp),
-                        color = Color.White
+                        style = PlayerTokens.SheetHeadline.copy(fontSize = 20.sp, lineHeight = 24.sp),
+                        color = Color.White,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                     Text(
                         text = stringResource(R.string.cast_subtitle),
                         style = PlayerTokens.SheetSubtitle,
-                        color = Color.White.copy(alpha = 0.70f)
+                        color = EuthopiarColors.TextWhite72,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
 
@@ -138,28 +144,28 @@ fun CastPickerSheet(
                     contentAlignment = Alignment.Center
                 ) {
                     if (isScanning || isDiscoveringTvs || isSendingToTv) {
-                        BufferingSpinnerArc()
+                        BufferingSpinnerArc(modifier = Modifier.size(Dimens.iconM))
                     } else {
                         Icon(
                             imageVector = Icons.Outlined.Refresh,
                             contentDescription = "Scan for devices",
                             tint = Color.White,
-                            modifier = Modifier.size(20.dp)
+                            modifier = Modifier.size(Dimens.iconM)
                         )
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(Dimens.spacing16))
 
             // Active DLNA Cast Banner if connected
             if (activeDevice != null) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(bottom = 12.dp)
+                        .padding(bottom = Dimens.spacing12)
                         .videoOverlayGlass(PlayerTokens.RadiusMedium)
-                        .padding(14.dp)
+                        .padding(Dimens.spacing12)
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -168,15 +174,15 @@ fun CastPickerSheet(
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.weight(1f).padding(end = 8.dp)
+                            modifier = Modifier.weight(1f).padding(end = Dimens.spacing8)
                         ) {
                             Icon(
                                 imageVector = LucideIcons.CastConnected,
                                 contentDescription = null,
                                 tint = Color.White,
-                                modifier = Modifier.size(20.dp)
+                                modifier = Modifier.size(Dimens.iconM)
                             )
-                            Spacer(modifier = Modifier.width(10.dp))
+                            Spacer(modifier = Modifier.width(Dimens.spacing12))
                             Text(
                                 text = "Casting to ${activeDevice?.name}",
                                 color = Color.White,
@@ -187,20 +193,28 @@ fun CastPickerSheet(
                         }
                         Box(
                             modifier = Modifier
-                                .videoOverlayGlass(shape = PlayerTokens.RadiusPill)
+                                .defaultMinSize(minHeight = Dimens.minTouchTarget)
                                 .playerPressable(
                                     role = Role.Button,
                                     onClickLabel = "Disconnect",
                                     onClick = { CastController.disconnect() }
-                                )
-                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                                ),
                             contentAlignment = Alignment.Center
                         ) {
-                            Text(
-                                text = "Disconnect",
-                                color = Color.White.copy(alpha = 0.85f),
-                                style = PlayerTokens.PillText
-                            )
+                            Box(
+                                modifier = Modifier
+                                    .videoOverlayGlass(shape = PlayerTokens.RadiusPill)
+                                    .padding(horizontal = Dimens.spacing12, vertical = Dimens.spacing8),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "Disconnect",
+                                    color = EuthopiarColors.TextWhite88,
+                                    style = PlayerTokens.PillText,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
                         }
                     }
                 }
@@ -208,9 +222,9 @@ fun CastPickerSheet(
 
             // Section 1: Euthopiar TV Companion Handoff
             Text(
-                text = "EUTHOPIAR TV COMPANION",
-                style = PlayerTokens.SectionLabel,
-                modifier = Modifier.padding(bottom = 8.dp)
+                text = "Euthopiar TV Companion",
+                style = AppGlassTypography.sectionLabel,
+                modifier = Modifier.padding(bottom = Dimens.spacing8)
             )
 
             val pairedTv = connectedTv ?: savedTv
@@ -227,7 +241,7 @@ fun CastPickerSheet(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(vertical = 4.dp)
+                        .padding(vertical = Dimens.spacing4)
                         .clip(PlayerTokens.RadiusMedium)
                         .background(Color.White)
                         .playerPressable(
@@ -257,7 +271,7 @@ fun CastPickerSheet(
                                 }
                             }
                         )
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                        .padding(horizontal = Dimens.spacing16, vertical = Dimens.spacing12),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
@@ -273,14 +287,14 @@ fun CastPickerSheet(
                             },
                             contentDescription = null,
                             tint = PlayerTokens.LabelDark,
-                            modifier = Modifier.size(20.dp)
+                            modifier = Modifier.size(Dimens.iconM)
                         )
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Column {
+                        Spacer(modifier = Modifier.width(Dimens.spacing12))
+                        Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = "Play on ${pairedTv.name}",
                                 style = PlayerTokens.RowTitle.copy(
-                                    fontSize = 14.5.sp,
+                                    fontSize = 14.sp,
                                     fontWeight = FontWeight.SemiBold
                                 ),
                                 color = PlayerTokens.LabelDark,
@@ -289,11 +303,11 @@ fun CastPickerSheet(
                             )
                             Text(
                                 text = if (tvConnectionState == TvConnectionState.CONNECTED) {
-                                    "Connected · Instant handoff with resume & subtitles"
+                                    "Connected — instant handoff with resume & subtitles"
                                 } else {
-                                    "${pairedTv.host}:${pairedTv.port} · Tap to play on TV"
+                                    "${pairedTv.host}:${pairedTv.port} — tap to play on TV"
                                 },
-                                style = PlayerTokens.SheetSubtitle.copy(fontSize = 11.5.sp),
+                                style = PlayerTokens.SheetSubtitle.tabularNumbers(),
                                 color = PlayerTokens.LabelDark.copy(alpha = 0.72f),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
@@ -303,16 +317,14 @@ fun CastPickerSheet(
 
                     if (isSendingToTv) {
                         CircularProgressIndicator(
-                            modifier = Modifier.size(18.dp),
+                            modifier = Modifier.size(Dimens.iconM),
                             color = PlayerTokens.LabelDark,
                             strokeWidth = 2.dp
                         )
                     } else if (onOpenTvRemote != null) {
                         Box(
                             modifier = Modifier
-                                .size(38.dp)
-                                .clip(CircleShape)
-                                .background(PlayerTokens.LabelDark.copy(alpha = 0.08f))
+                                .size(Dimens.minTouchTarget)
                                 .playerPressable(
                                     isWhiteElement = true,
                                     role = Role.Button,
@@ -321,12 +333,20 @@ fun CastPickerSheet(
                                 ),
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(
-                                imageVector = Icons.Outlined.SettingsRemote,
-                                contentDescription = "Open TV Remote",
-                                tint = PlayerTokens.LabelDark,
-                                modifier = Modifier.size(18.dp)
-                            )
+                            Box(
+                                modifier = Modifier
+                                    .size(Dimens.chipHeight)
+                                    .clip(CircleShape)
+                                    .background(PlayerTokens.LabelDark.copy(alpha = 0.08f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.SettingsRemote,
+                                    contentDescription = "Open TV Remote",
+                                    tint = PlayerTokens.LabelDark,
+                                    modifier = Modifier.size(Dimens.iconS)
+                                )
+                            }
                         }
                     }
                 }
@@ -335,7 +355,8 @@ fun CastPickerSheet(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(vertical = 4.dp)
+                            .defaultMinSize(minHeight = Dimens.minTouchTarget)
+                            .padding(vertical = Dimens.spacing4)
                             .videoOverlayGlass(shape = PlayerTokens.RadiusMedium)
                             .playerPressable(
                                 role = Role.Button,
@@ -348,19 +369,22 @@ fun CastPickerSheet(
                                     }
                                 }
                             )
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                            .padding(horizontal = Dimens.spacing16, vertical = Dimens.spacing12),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.weight(1f).padding(end = Dimens.spacing8)
+                        ) {
                             Icon(
                                 imageVector = Icons.Outlined.Tv,
                                 contentDescription = null,
                                 tint = Color.White,
-                                modifier = Modifier.size(20.dp)
+                                modifier = Modifier.size(Dimens.iconM)
                             )
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Column {
+                            Spacer(modifier = Modifier.width(Dimens.spacing12))
+                            Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = tv.name,
                                     style = PlayerTokens.RowTitle.copy(fontSize = 14.sp),
@@ -369,16 +393,20 @@ fun CastPickerSheet(
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
-                                    text = "${tv.host}:${tv.port} · Tap to pair with PIN",
-                                    style = PlayerTokens.SheetSubtitle.copy(fontSize = 11.5.sp),
-                                    color = Color.White.copy(alpha = 0.65f)
+                                    text = "${tv.host}:${tv.port} — tap to pair with PIN",
+                                    style = PlayerTokens.SheetSubtitle.tabularNumbers(),
+                                    color = EuthopiarColors.TextWhite72,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
                         Text(
                             text = "Pair",
                             style = PlayerTokens.PillText,
-                            color = Color.White
+                            color = Color.White,
+                            maxLines = 1,
+                            softWrap = false
                         )
                     }
                 }
@@ -387,62 +415,71 @@ fun CastPickerSheet(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(vertical = 4.dp)
+                            .defaultMinSize(minHeight = Dimens.minTouchTarget)
+                            .padding(vertical = Dimens.spacing4)
                             .videoOverlayGlass(shape = PlayerTokens.RadiusMedium)
                             .playerPressable(
                                 role = Role.Button,
                                 onClickLabel = "Pair or connect to Euthopiar TV",
                                 onClick = onOpenTvRemote
                             )
-                            .padding(horizontal = 16.dp, vertical = 13.dp),
+                            .padding(horizontal = Dimens.spacing16, vertical = Dimens.spacing12),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.weight(1f).padding(end = Dimens.spacing8)
+                        ) {
                             Icon(
                                 imageVector = Icons.Outlined.SettingsRemote,
                                 contentDescription = null,
                                 tint = Color.White,
-                                modifier = Modifier.size(20.dp)
+                                modifier = Modifier.size(Dimens.iconM)
                             )
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Column {
+                            Spacer(modifier = Modifier.width(Dimens.spacing12))
+                            Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = "Pair or open Euthopiar TV remote",
                                     style = PlayerTokens.RowTitle.copy(fontSize = 14.sp),
-                                    color = Color.White
+                                    color = Color.White,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
-                                    text = "Connect via Wi-Fi IP & 6-digit PIN shown on TV",
-                                    style = PlayerTokens.SheetSubtitle.copy(fontSize = 11.5.sp),
-                                    color = Color.White.copy(alpha = 0.65f)
+                                    text = "Connect via Wi-Fi IP and 6-digit PIN shown on TV",
+                                    style = PlayerTokens.SheetSubtitle.tabularNumbers(),
+                                    color = EuthopiarColors.TextWhite72,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
                         Icon(
                             imageVector = Icons.Outlined.OpenInNew,
                             contentDescription = null,
-                            tint = Color.White.copy(alpha = 0.55f),
-                            modifier = Modifier.size(16.dp)
+                            tint = EuthopiarColors.TextWhite54,
+                            modifier = Modifier.size(Dimens.iconS)
                         )
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(Dimens.spacing16))
 
             // Section 2: External Player Apps
             Text(
-                text = stringResource(R.string.cast_external_player_header).uppercase(),
-                style = PlayerTokens.SectionLabel,
-                modifier = Modifier.padding(bottom = 8.dp)
+                text = stringResource(R.string.cast_external_player_header),
+                style = AppGlassTypography.sectionLabel,
+                modifier = Modifier.padding(bottom = Dimens.spacing8)
             )
 
             ExternalPlaybackHelper.POPULAR_PLAYERS.forEach { player ->
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(vertical = 4.dp)
+                        .defaultMinSize(minHeight = Dimens.minTouchTarget)
+                        .padding(vertical = Dimens.spacing4)
                         .videoOverlayGlass(shape = PlayerTokens.RadiusMedium)
                         .playerPressable(
                             role = Role.Button,
@@ -462,11 +499,14 @@ fun CastPickerSheet(
                                 }
                             }
                         )
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                        .padding(horizontal = Dimens.spacing16, vertical = Dimens.spacing12),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.weight(1f).padding(end = Dimens.spacing8)
+                    ) {
                         Icon(
                             imageVector = when (player.id) {
                                 "vlc" -> Icons.Outlined.PlayCircle
@@ -476,40 +516,42 @@ fun CastPickerSheet(
                             },
                             contentDescription = null,
                             tint = Color.White,
-                            modifier = Modifier.size(20.dp)
+                            modifier = Modifier.size(Dimens.iconM)
                         )
-                        Spacer(modifier = Modifier.width(12.dp))
+                        Spacer(modifier = Modifier.width(Dimens.spacing12))
                         Text(
                             text = player.name,
                             style = PlayerTokens.RowTitle.copy(fontSize = 14.sp),
-                            color = Color.White
+                            color = Color.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                     Icon(
                         imageVector = Icons.Outlined.OpenInNew,
                         contentDescription = null,
-                        tint = Color.White.copy(alpha = 0.55f),
-                        modifier = Modifier.size(16.dp)
+                        tint = EuthopiarColors.TextWhite54,
+                        modifier = Modifier.size(Dimens.iconS)
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(Dimens.spacing16))
 
             // Section 3: Discovered Smart TVs (DLNA / UPnP)
             Text(
-                text = stringResource(R.string.cast_network_header).uppercase(),
-                style = PlayerTokens.SectionLabel,
-                modifier = Modifier.padding(bottom = 8.dp)
+                text = stringResource(R.string.cast_network_header),
+                style = AppGlassTypography.sectionLabel,
+                modifier = Modifier.padding(bottom = Dimens.spacing8)
             )
 
             if (discoveredDevices.isEmpty()) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(vertical = 8.dp)
+                        .padding(vertical = Dimens.spacing8)
                         .videoOverlayGlass(shape = PlayerTokens.RadiusMedium)
-                        .padding(16.dp),
+                        .padding(Dimens.spacing16),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
@@ -519,7 +561,7 @@ fun CastPickerSheet(
                             stringResource(R.string.cast_no_devices_found)
                         },
                         style = PlayerTokens.SheetSubtitle,
-                        color = Color.White.copy(alpha = 0.70f)
+                        color = EuthopiarColors.TextWhite72
                     )
                 }
             } else {
@@ -527,7 +569,8 @@ fun CastPickerSheet(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(vertical = 4.dp)
+                            .defaultMinSize(minHeight = Dimens.minTouchTarget)
+                            .padding(vertical = Dimens.spacing4)
                             .videoOverlayGlass(shape = PlayerTokens.RadiusMedium)
                             .playerPressable(
                                 enabled = !isSendingToTv,
@@ -559,19 +602,22 @@ fun CastPickerSheet(
                                     }
                                 }
                             )
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                            .padding(horizontal = Dimens.spacing16, vertical = Dimens.spacing12),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.weight(1f).padding(end = Dimens.spacing8)
+                        ) {
                             Icon(
                                 imageVector = Icons.Outlined.Tv,
                                 contentDescription = null,
                                 tint = Color.White,
-                                modifier = Modifier.size(20.dp)
+                                modifier = Modifier.size(Dimens.iconM)
                             )
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Column {
+                            Spacer(modifier = Modifier.width(Dimens.spacing12))
+                            Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = device.name,
                                     style = PlayerTokens.RowTitle.copy(fontSize = 14.sp),
@@ -580,29 +626,31 @@ fun CastPickerSheet(
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
-                                    text = "${device.deviceType} · ${device.ipAddress}",
-                                    style = PlayerTokens.SheetSubtitle.copy(fontSize = 11.5.sp),
-                                    color = Color.White.copy(alpha = 0.58f)
+                                    text = "${device.deviceType} (${device.ipAddress})",
+                                    style = PlayerTokens.SheetSubtitle.tabularNumbers(),
+                                    color = EuthopiarColors.TextWhite54,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
                         Icon(
                             imageVector = LucideIcons.Cast,
                             contentDescription = null,
-                            tint = Color.White.copy(alpha = 0.55f),
-                            modifier = Modifier.size(16.dp)
+                            tint = EuthopiarColors.TextWhite54,
+                            modifier = Modifier.size(Dimens.iconS)
                         )
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(Dimens.spacing12))
 
             val copyLinkCopiedMsg = stringResource(R.string.cast_stream_link_copied)
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .defaultMinSize(minHeight = 48.dp)
+                    .defaultMinSize(minHeight = Dimens.buttonHeight)
                     .videoOverlayGlass(shape = PlayerTokens.RadiusPill)
                     .playerPressable(
                         role = Role.Button,
@@ -621,18 +669,23 @@ fun CastPickerSheet(
                     ),
                 contentAlignment = Alignment.Center
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(horizontal = Dimens.spacing16)
+                ) {
                     Icon(
                         imageVector = Icons.Outlined.ContentCopy,
                         contentDescription = null,
                         tint = Color.White,
-                        modifier = Modifier.size(16.dp)
+                        modifier = Modifier.size(Dimens.iconS)
                     )
-                    Spacer(modifier = Modifier.width(8.dp))
+                    Spacer(modifier = Modifier.width(Dimens.spacing8))
                     Text(
                         text = stringResource(R.string.cast_copy_stream_link),
                         style = PlayerTokens.RowTitle.copy(fontSize = 14.sp),
-                        color = Color.White
+                        color = Color.White,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }

@@ -1,14 +1,14 @@
 package com.euthopiar.ui.onboarding
 
-import android.app.ActivityManager
 import android.content.Context
 import android.os.Build
 import android.os.PowerManager
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -20,16 +20,12 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Movie
-import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -40,6 +36,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -48,7 +45,6 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -60,9 +56,14 @@ import coil3.request.crossfade
 import coil3.request.error
 import coil3.request.fallback
 import com.euthopiar.R
+import com.euthopiar.ui.theme.Dimens
+import com.euthopiar.ui.theme.EuthopiarColors
 import com.euthopiar.ui.theme.LocalAmoledMode
 import com.euthopiar.ui.theme.LocalReduceMotion
-import kotlin.math.roundToInt
+import com.euthopiar.ui.theme.Motion
+import com.euthopiar.ui.theme.ShapeM
+import com.euthopiar.ui.theme.isLowEndHardware
+import kotlinx.coroutines.launch
 
 data class ShowcasePosterItem(
     val title: String,
@@ -219,15 +220,12 @@ internal val ShowcaseRowBottom = listOf(
 
 /**
  * PAGE 1: POSTER COLLAGE
- * - Full-bleed (edge to edge), 18 dp below top row, height 304 dp, clipped.
- * - Two rows of poster tiles. Each tile: 96 dp wide by 144 dp tall (2:3), 12 dp corner radius,
- *   0.5 dp hairline border at white 16%, no shadow, no tilt, no rotation.
- * - 10 dp gap between tiles in a row, 12 dp gap between the two rows.
- * - Row 2 shifted left by half a tile (48 dp) so rows do not line up.
- * - Row 1 drifts left (24 s loop), Row 2 drifts right (28 s loop), mirrored in RTL.
- * - Pauses drift on: background, page inactive, battery saver, reduce motion, or low-end device.
- * - Offline fallback: glass tile with quiet outline film icon at white 30%.
- * - Bottom melt: 130 dp smootherstep scrim fading to exact page background color.
+ * - Full-bleed (edge to edge), height 304 dp, clipped.
+ * - Two rows of poster tiles. Each tile: 96x144 dp (2:3) or 76x114 dp compact, 12 dp (`ShapeM`) radius,
+ *   0.5 dp hairline border.
+ * - Row 2 shifted left by half a tile (48 dp / 40 dp compact) so rows do not line up.
+ * - Zero-recomposition GPU `graphicsLayer { translationX }` drift; pauses on background,
+ *   page inactive, battery saver, reduce motion, or low-end device.
  */
 @Composable
 fun OnboardingPosterMarquee(
@@ -266,21 +264,16 @@ fun OnboardingPosterMarquee(
 
     // Low-end device detection
     val isLowEnd = remember(context) {
-        try {
-            val actManager = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
-            actManager?.isLowRamDevice == true || Build.VERSION.SDK_INT < Build.VERSION_CODES.S
-        } catch (_: Exception) {
-            false
-        }
+        context.isLowEndHardware() || Build.VERSION.SDK_INT < Build.VERSION_CODES.S
     }
 
     val shouldAnimate = isActive && isAppInForeground && !reduceMotion && !isBatterySaver && !isLowEnd
 
-    val cardWidth = if (compact) 76.dp else 96.dp
+    val cardWidth = if (compact) 76.dp else Dimens.spacing96
     val cardHeight = if (compact) 114.dp else 144.dp
-    val tileGap = if (compact) 8.dp else 10.dp
-    val rowGap = if (compact) 10.dp else 12.dp
-    val row2Shift = if (compact) 38.dp else 48.dp
+    val tileGap = if (compact) Dimens.spacing8 else Dimens.spacing12
+    val rowGap = if (compact) Dimens.spacing8 else Dimens.spacing12
+    val row2Shift = if (compact) Dimens.spacing40 else Dimens.spacing48
 
     val row1Items = remember(topRowItems) {
         val base = if (topRowItems.isNotEmpty()) topRowItems else ShowcaseRowTop
@@ -303,38 +296,51 @@ fun OnboardingPosterMarquee(
     val itemStridePx = with(density) { (cardWidth + tileGap).toPx() }
     val cycleLength1Px = itemStridePx * row1Items.size
     val cycleLength2Px = itemStridePx * row2Items.size
+    val shiftPx = with(density) { row2Shift.toPx() }
 
-    val infiniteTransition = rememberInfiniteTransition(label = "posterDriftTransition")
+    // Clocks run ONLY when shouldAnimate is true and are read ONLY inside graphicsLayer (zero recomposition)
+    val driftClock1 = remember { Animatable(0f) }
+    val driftClock2 = remember { Animatable(0.35f) }
 
-    // Row 1: 24 second cycle
-    val factorRow1 by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 24000, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "driftRow1",
-    )
+    LaunchedEffect(shouldAnimate) {
+        if (!shouldAnimate) return@LaunchedEffect
+        launch {
+            driftClock1.snapTo(driftClock1.value % 1f)
+            driftClock1.animateTo(
+                targetValue = driftClock1.value + 1f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(durationMillis = 24000, easing = LinearEasing),
+                    repeatMode = RepeatMode.Restart,
+                ),
+            )
+        }
+        launch {
+            val base2 = driftClock2.value % 1f
+            driftClock2.snapTo(base2)
+            driftClock2.animateTo(
+                targetValue = base2 + 1f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(durationMillis = 28000, easing = LinearEasing),
+                    repeatMode = RepeatMode.Restart,
+                ),
+            )
+        }
+    }
 
-    // Row 2: 28 second cycle with 0.35f initial phase offset
-    val factorRow2 by infiniteTransition.animateFloat(
-        initialValue = 0.35f,
-        targetValue = 1.35f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 28000, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "driftRow2",
+    // Subtle loading settle alpha (honors isLoading without layout shift)
+    val loadingAlpha by animateFloatAsState(
+        targetValue = if (isLoading && topRowItems === ShowcaseRowTop) 0.78f else 1f,
+        animationSpec = if (reduceMotion) snap() else tween(Motion.DurationEnter, easing = Motion.EaseOutQuint),
+        label = "marqueeLoadingAlpha"
     )
 
     // Repeated 3 times for seamless wrapping
     val topItems = remember(row1Items) { row1Items + row1Items + row1Items }
     val bottomItems = remember(row2Items) { row2Items + row2Items + row2Items }
 
-    val pageBgColor = if (isAmoled) OnboardingTokens.AmoledBackground else OnboardingTokens.DarkBackground
+    val pageBgColor = if (isAmoled) EuthopiarColors.AmoledBackground else EuthopiarColors.Background
 
-    // Pre-calculated Smootherstep Gradient for bottom 130 dp melt
+    // Pre-calculated Smootherstep Gradient for bottom melt
     val meltBrush = remember(pageBgColor) {
         Brush.verticalGradient(
             0.00f to pageBgColor.copy(alpha = 0.000f),
@@ -360,25 +366,23 @@ fun OnboardingPosterMarquee(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(304.dp)
-            .clip(RoundedCornerShape(0.dp))
+            .height(if (compact) 240.dp else 304.dp)
+            .clip(RectangleShape)
+            .graphicsLayer { alpha = loadingAlpha }
             .clearAndSetSemantics {}, // Decorative collage hidden from screen readers
     ) {
         Column(
-            modifier = Modifier
-                .fillMaxSize(),
+            modifier = Modifier.fillMaxSize(),
             verticalArrangement = Arrangement.spacedBy(rowGap),
         ) {
-            // ROW 1: moves left (or right in RTL)
-            val effectiveFactor1 = if (shouldAnimate) (factorRow1 % 1f) else 0f
-            val rawOffset1 = -(effectiveFactor1 * cycleLength1Px)
-            val finalOffset1 = if (isRtl) -rawOffset1 - cycleLength1Px else rawOffset1
-
+            // ROW 1: moves left (or right in RTL), read strictly inside graphicsLayer
             Row(
                 modifier = Modifier
                     .wrapContentWidth(align = Alignment.Start, unbounded = true)
                     .graphicsLayer {
-                        translationX = finalOffset1
+                        val factor1 = if (shouldAnimate) (driftClock1.value % 1f) else 0f
+                        val rawOffset1 = -(factor1 * cycleLength1Px)
+                        translationX = if (isRtl) -rawOffset1 - cycleLength1Px else rawOffset1
                     },
                 horizontalArrangement = Arrangement.spacedBy(tileGap),
             ) {
@@ -394,17 +398,14 @@ fun OnboardingPosterMarquee(
                 }
             }
 
-            // ROW 2: shifted by 48 dp, moves right (or left in RTL)
-            val effectiveFactor2 = if (shouldAnimate) (factorRow2 % 1f) else 0f
-            val shiftPx = with(density) { row2Shift.toPx() }
-            val rawOffset2 = -cycleLength2Px - shiftPx + (effectiveFactor2 * cycleLength2Px)
-            val finalOffset2 = if (isRtl) -rawOffset2 - cycleLength2Px else rawOffset2
-
+            // ROW 2: shifted by half a tile, moves right (or left in RTL), read strictly inside graphicsLayer
             Row(
                 modifier = Modifier
                     .wrapContentWidth(align = Alignment.Start, unbounded = true)
                     .graphicsLayer {
-                        translationX = finalOffset2
+                        val factor2 = if (shouldAnimate) (driftClock2.value % 1f) else 0f
+                        val rawOffset2 = -cycleLength2Px - shiftPx + (factor2 * cycleLength2Px)
+                        translationX = if (isRtl) -rawOffset2 - cycleLength2Px else rawOffset2
                     },
                 horizontalArrangement = Arrangement.spacedBy(tileGap),
             ) {
@@ -421,24 +422,24 @@ fun OnboardingPosterMarquee(
             }
         }
 
-        // TOP VIGNETTE SCRIM (36 dp tall, softens poster entry beneath top bar)
+        // TOP VIGNETTE SCRIM (softens poster entry beneath top bar)
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(36.dp)
+                .height(Dimens.spacing40)
                 .align(Alignment.TopCenter)
                 .drawBehind {
                     drawRect(brush = topVignetteBrush)
                 },
         )
 
-        // BOTTOM MELT SCRIM (130 dp tall, with 2 dp overdraw past bottom edge)
+        // BOTTOM MELT SCRIM
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(132.dp)
+                .height(if (compact) 104.dp else 132.dp)
                 .align(Alignment.BottomCenter)
-                .offset { IntOffset(0, 2.dp.roundToPx()) }
+                .graphicsLayer { translationY = Dimens.spacing2.toPx() }
                 .drawBehind {
                     drawRect(brush = meltBrush)
                 },
@@ -447,8 +448,7 @@ fun OnboardingPosterMarquee(
 }
 
 /**
- * Individual poster tile: 96x144 dp (2:3), 12 dp corner radius, 0.5 dp hairline border at white 16%.
- * Shows quiet outline film icon when loading / offline.
+ * Individual poster tile: 96x144 dp (2:3), 12 dp (`ShapeM`) corner radius, 0.5 dp hairline border.
  */
 @Composable
 private fun OnboardingPosterTile(
@@ -458,7 +458,7 @@ private fun OnboardingPosterTile(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    val shape = RoundedCornerShape(12.dp)
+    val shape = ShapeM
     var isLoaded by remember(item.posterUrl) { mutableStateOf(false) }
 
     Box(
@@ -467,14 +467,14 @@ private fun OnboardingPosterTile(
             .clip(shape)
             .background(OnboardingTokens.GlassFill)
             .border(
-                width = OnboardingTokens.HairlineWidth,
-                color = OnboardingTokens.GlassHairlineBorder,
+                width = Dimens.HairlineWidth,
+                color = EuthopiarColors.HairlineBorder,
                 shape = shape,
             ),
         contentAlignment = Alignment.Center,
     ) {
         // Fallback local illustration if offline or loading
-        if (!isLoaded || item.posterUrl.isNullOrBlank()) {
+        if (!isLoaded || item.posterUrl.isBlank()) {
             Image(
                 painter = painterResource(id = item.fallbackDrawableRes),
                 contentDescription = null,
@@ -482,7 +482,6 @@ private fun OnboardingPosterTile(
                 modifier = Modifier.fillMaxSize(),
             )
 
-            // Dark subtle glass scrim over the fallback
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -490,11 +489,11 @@ private fun OnboardingPosterTile(
             )
         }
 
-        // Real Poster Image (scaled ~2x display size, 300 ms crossfade)
+        // Real Poster Image
         AsyncImage(
             model = ImageRequest.Builder(context)
                 .data(item.posterUrl)
-                .crossfade(300)
+                .crossfade(Motion.DurationEnter)
                 .error(item.fallbackDrawableRes)
                 .fallback(item.fallbackDrawableRes)
                 .build(),

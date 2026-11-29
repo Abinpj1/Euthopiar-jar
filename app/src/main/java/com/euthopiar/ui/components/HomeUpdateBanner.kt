@@ -2,29 +2,28 @@ package com.euthopiar.ui.components
 
 import android.os.Build
 import androidx.compose.animation.*
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.SystemUpdateAlt
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
+import com.euthopiar.data.preferences.GlassStyle
 import com.euthopiar.data.preferences.PreferencesRepository
 import com.euthopiar.data.update.AppUpdateManager
 import com.euthopiar.data.update.ReleaseInfo
 import com.euthopiar.data.update.UpdateCheckState
+import com.euthopiar.ui.icons.LucideIcons
 import com.euthopiar.ui.theme.*
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.HazeTint
@@ -48,8 +47,13 @@ fun HomeUpdateBanner(
     val preferencesRepository = remember(context) { PreferencesRepository.getInstance(context) }
     val skippedVersion by preferencesRepository.skippedUpdateVersion.collectAsState(initial = "")
     val isAmoled = LocalAmoledMode.current
-    val bannerFill = if (isAmoled) Color.Black.copy(alpha = 0.85f) else Color(0xFF14151F).copy(alpha = 0.70f)
-    val fallbackFill = if (isAmoled) Color.Black.copy(alpha = 0.92f) else Color(0xFF14151F).copy(alpha = 0.92f)
+    val isLiquidGlass = LocalGlassStyle.current == GlassStyle.LIQUID
+    val uiBlurEnabled = LocalUiBlurEnabled.current
+    val reduceMotion = LocalReduceMotion.current
+    val isLowEnd = remember(context) { context.isLowEndHardware() }
+    val canBlur = uiBlurEnabled && !isLowEnd && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && hazeState != null
+    val bannerFill = EuthopiarGlassTokens.chromeFill(isAmoled)
+    val fallbackFill = EuthopiarGlassTokens.fallbackFill(isAmoled)
 
     val availableRelease = (updateState as? UpdateCheckState.UpdateAvailable)?.release
     val currentVersion = (updateState as? UpdateCheckState.UpdateAvailable)?.currentVersion.orEmpty()
@@ -57,8 +61,14 @@ fun HomeUpdateBanner(
 
     AnimatedVisibility(
         visible = isVisible,
-        enter = expandVertically(animationSpec = tween(Motion.DurationStandard)) + fadeIn(animationSpec = tween(Motion.DurationStandard)),
-        exit = shrinkVertically(animationSpec = tween(Motion.DurationStandard)) + fadeOut(animationSpec = tween(Motion.DurationStandard)),
+        enter = if (reduceMotion) fadeIn(snap()) else {
+            expandVertically(tween(Motion.DurationEnter, easing = Motion.EaseOutQuint)) +
+                fadeIn(tween(Motion.DurationEnter, easing = Motion.EaseOutQuint))
+        },
+        exit = if (reduceMotion) fadeOut(snap()) else {
+            shrinkVertically(tween(Motion.DurationExit, easing = HudExitEasing)) +
+                fadeOut(tween(Motion.DurationExit, easing = HudExitEasing))
+        },
         modifier = modifier.fillMaxWidth()
     ) {
         if (availableRelease != null) {
@@ -72,49 +82,86 @@ fun HomeUpdateBanner(
                     modifier = Modifier
                         .clip(ShapeFull)
                         .then(
-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && hazeState != null) {
-                                Modifier.hazeEffect(state = hazeState) {
-                                    blurRadius = 16.dp
-                                    tints = listOf(HazeTint(bannerFill))
+                            if (canBlur) {
+                                Modifier.hazeEffect(state = hazeState!!) {
+                                    backgroundColor = EuthopiarGlassTokens.backdropBaseColor(isAmoled)
+                                    blurRadius = if (isLiquidGlass) {
+                                        EuthopiarLiquidGlassTokens.CrystalBlurRadius
+                                    } else {
+                                        EuthopiarGlassTokens.AppleFrostBlurRadius
+                                    }
+                                    tints = if (isLiquidGlass) {
+                                        EuthopiarLiquidGlassTokens.crystalHazeTints(
+                                            isAmoled = isAmoled,
+                                            variant = LiquidGlassVariant.DARK_CRYSTAL
+                                        )
+                                    } else {
+                                        EuthopiarGlassTokens.appleDarkTints(
+                                            material = EuthopiarGlassTokens.AppleHazeMaterial.THIN,
+                                            isAmoled = isAmoled
+                                        )
+                                    }
+                                    noiseFactor = if (isLiquidGlass) 0f else EuthopiarGlassTokens.NoiseFactor
                                     fallbackTint = HazeTint(fallbackFill)
                                 }
                             } else {
-                                Modifier
-                                    .background(fallbackFill)
-                                    .background(Color.White.copy(alpha = 0.07f))
+                                Modifier.background(fallbackFill)
                             }
                         )
-                        .border(0.5.dp, GlassDefaults.BorderBrush, ShapeFull)
+                        .then(
+                            if (isLiquidGlass) {
+                                Modifier.liquidGlassButtonEdgeOverlay(shape = ShapeFull, isAmoled = isAmoled)
+                            } else {
+                                Modifier.appleFrostedEdgeIllumination(
+                                    shape = ShapeFull,
+                                    isAmoled = isAmoled,
+                                    showBodySheen = canBlur,
+                                    showInnerTopGlow = canBlur
+                                )
+                            }
+                        )
                         .pressable(
                             scaleDown = 0.98f,
-                            onClick = {
-                                onOpenUpdatePopup(availableRelease, currentVersion)
-                            }
+                            onClickLabel = "View update v${availableRelease.versionName}",
+                            onClick = { onOpenUpdatePopup(availableRelease, currentVersion) }
                         )
-                        .padding(start = 14.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                        .tvFocusable(shape = ShapeFull, focusedScale = 1.02f)
+                        .padding(start = Dimens.spacing16, end = Dimens.spacing4, top = Dimens.spacing4, bottom = Dimens.spacing4),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(Dimens.spacing8)
                 ) {
                     Icon(
-                        imageVector = Icons.Outlined.SystemUpdateAlt,
-                        contentDescription = "Update available",
-                        tint = Color.White.copy(alpha = 0.90f),
-                        modifier = Modifier.size(16.dp)
+                        imageVector = LucideIcons.Download,
+                        contentDescription = null,
+                        tint = EuthopiarColors.TextWhite88,
+                        modifier = Modifier.size(Dimens.iconS)
                     )
                     Text(
-                        text = "Update v${availableRelease.versionName} available · Tap to view",
-                        style = AppTypography.labelMedium,
-                        color = Color.White.copy(alpha = 0.92f)
+                        text = "Update v${availableRelease.versionName} available",
+                        style = AppTypography.labelMedium.tabularNumbers(),
+                        color = EuthopiarColors.TextWhite96,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
                     )
-                    IconButton(
-                        onClick = onDismiss,
-                        modifier = Modifier.size(40.dp)
+                    Box(
+                        modifier = Modifier
+                            .size(Dimens.minTouchTarget)
+                            .clip(ShapeFull)
+                            .pressable(
+                                role = Role.Button,
+                                onClickLabel = "Dismiss update banner",
+                                onClick = onDismiss
+                            )
+                            .tvFocusable(shape = ShapeFull)
+                            .semantics { contentDescription = "Dismiss update banner" },
+                        contentAlignment = Alignment.Center
                     ) {
                         Icon(
-                            imageVector = Icons.Outlined.Close,
-                            contentDescription = "Dismiss",
-                            tint = Color.White.copy(alpha = 0.60f),
-                            modifier = Modifier.size(16.dp)
+                            imageVector = LucideIcons.Close,
+                            contentDescription = null,
+                            tint = EuthopiarColors.TextWhite54,
+                            modifier = Modifier.size(Dimens.iconS)
                         )
                     }
                 }

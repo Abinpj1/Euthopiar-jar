@@ -1,57 +1,90 @@
 package com.euthopiar.ui.player
 
-import android.app.ActivityManager
+import android.app.Activity
 import android.content.Context
-import androidx.compose.animation.core.CubicBezierEasing
+import android.content.ContextWrapper
+import android.os.Build
+import android.view.View
+import android.os.SystemClock
 import androidx.compose.animation.core.Easing
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.euthopiar.R
+import com.euthopiar.data.preferences.GlassStyle
 import com.euthopiar.ui.theme.AppFontFamily
+import com.euthopiar.ui.theme.Dimens
+import com.euthopiar.ui.theme.EuthopiarColors
+import com.euthopiar.ui.theme.EuthopiarGlassTokens
+import com.euthopiar.ui.theme.EuthopiarMotionTokens
+import com.euthopiar.ui.theme.EuthopiarRadii
 import com.euthopiar.ui.theme.HairlineWidth
+import com.euthopiar.ui.theme.HudExitEasing
+import com.euthopiar.ui.theme.LiquidGlassVariant
 import com.euthopiar.ui.theme.LocalAmoledMode
+import com.euthopiar.ui.theme.LocalGlassStyle
 import com.euthopiar.ui.theme.LocalReduceMotion
 import com.euthopiar.ui.theme.LocalUiBlurEnabled
-import com.euthopiar.R
+import com.euthopiar.ui.theme.Motion
+import com.euthopiar.ui.theme.OverlayScrim
+import com.euthopiar.ui.theme.PlayerBottomScrim
+import com.euthopiar.ui.theme.PlayerTopScrim
+import com.euthopiar.ui.theme.ShapeCard
+import com.euthopiar.ui.theme.ShapeDialog
+import com.euthopiar.ui.theme.ShapeFull
+import com.euthopiar.ui.theme.ShapeM
+import com.euthopiar.ui.theme.adaptiveGlassSurface
+import com.euthopiar.ui.theme.appleFrostedEdgeIllumination
+import com.euthopiar.ui.theme.isLowEndHardware
+import com.euthopiar.ui.theme.liquidGlassButtonEdgeOverlay
+import dev.chrisbanes.haze.HazeState
+
+/**
+ * Active [HazeState] capturing live video playback (`TextureView`) and startup artwork in [PlayerScreen].
+ * Null outside [PlayerScreen] or inside separate modal windows.
+ */
+val LocalPlayerHazeState = staticCompositionLocalOf<HazeState?> { null }
+
+private tailrec fun Context.findActivityOrNull(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivityOrNull()
+    else -> null
+}
+
+private fun isInSeparateComposeWindow(context: Context, view: View): Boolean {
+    val activityDecor = context.findActivityOrNull()?.window?.decorView ?: return false
+    return view.rootView !== activityDecor
+}
 
 /**
  * Standard Design Tokens and Glass Recipes for the Euthopiar Video Player.
@@ -60,144 +93,111 @@ import com.euthopiar.R
 object PlayerTokens {
 
     // =========================================================================
-    // 1. COLOR & GLASS TOKENS
+    // 1. COLOR & GLASS TOKENS (Delegated to ui/theme/)
     // =========================================================================
 
     /** Near-black label color for text/icons on solid white elements */
-    val LabelDark = Color(0xFF0B0B0F)
+    val LabelDark = EuthopiarColors.TextDark
 
-    /** Video-Overlay Glass: 36% black fill + 6% white lift, 0.5dp white 16% hairline, NO blur */
+    /** Video-Overlay Glass: 36% black fill, 0.5dp white 16% hairline, NO blur */
     val VideoOverlayGlassBase = Color.Black.copy(alpha = 0.36f)
-    val VideoOverlayGlassLift = Color.White.copy(alpha = 0.06f)
     // Combined single composite color for fast rendering without multi-pass over video
     val VideoOverlayGlassFill = Color(0x6A121216)
-    val VideoOverlayGlassBorder = Color.White.copy(alpha = 0.16f)
+    val VideoOverlayGlassBorder = EuthopiarColors.HairlineBorder
 
     /** Standard Glass (sheets, panels, pills over non-video surfaces) */
     val StandardGlassFill = Color.White.copy(alpha = 0.07f)
-    val StandardGlassBorder = Color.White.copy(alpha = 0.16f)
-    val StandardGlassBlur: Dp = 18.dp
+    val StandardGlassBorder = EuthopiarColors.HairlineBorder
 
     /** Sheet & Side Panel Glass (sitting over scrim, not direct video) */
-    val SheetGlassFill = Color(0xFF0F1219).copy(alpha = 0.62f)
-    val SheetGlassAmoledFill = Color(0xFF06070A).copy(alpha = 0.68f)
-    val LowEndFallbackFill = Color(0xFF0B0B0F).copy(alpha = 0.95f)
-    val SheetGlassBorder = Color.White.copy(alpha = 0.16f)
-    val SheetGlassBlur: Dp = 22.dp
-
-    /** Failover notification pill glass fill (45% black) */
-    val FailoverPillFill = Color.Black.copy(alpha = 0.45f)
+    val SheetGlassFill = EuthopiarGlassTokens.cardFill(isAmoled = false)
+    val SheetGlassAmoledFill = EuthopiarGlassTokens.cardFill(isAmoled = true)
+    val LowEndFallbackFill = EuthopiarGlassTokens.fallbackFill(isAmoled = true)
+    val SheetGlassBorder = EuthopiarColors.HairlineBorder
 
     /** Track and Scrubber Colors */
     val TrackUnplayed = Color.White.copy(alpha = 0.18f)
     val TrackBuffered = Color.White.copy(alpha = 0.32f)
     val TrackPlayed = Color.White.copy(alpha = 0.90f)
 
-    /** Scrim Gradients */
-    // Top scrim: multi-stop progressive smootherstep falloff from black 68% to 0%
-    val TopScrim = Brush.verticalGradient(
-        colorStops = arrayOf(
-            0.00f to Color.Black.copy(alpha = 0.68f),
-            0.15f to Color.Black.copy(alpha = 0.58f),
-            0.32f to Color.Black.copy(alpha = 0.44f),
-            0.48f to Color.Black.copy(alpha = 0.30f),
-            0.64f to Color.Black.copy(alpha = 0.18f),
-            0.78f to Color.Black.copy(alpha = 0.08f),
-            0.90f to Color.Black.copy(alpha = 0.02f),
-            1.00f to Color.Transparent
-        )
-    )
-
-    // Bottom scrim: multi-stop progressive smootherstep falloff from 0% to black 82%
-    val BottomScrim = Brush.verticalGradient(
-        colorStops = arrayOf(
-            0.00f to Color.Transparent,
-            0.18f to Color.Black.copy(alpha = 0.02f),
-            0.36f to Color.Black.copy(alpha = 0.08f),
-            0.52f to Color.Black.copy(alpha = 0.20f),
-            0.68f to Color.Black.copy(alpha = 0.38f),
-            0.82f to Color.Black.copy(alpha = 0.58f),
-            0.92f to Color.Black.copy(alpha = 0.72f),
-            1.00f to Color.Black.copy(alpha = 0.82f)
-        )
-    )
+    /** Scrim Gradients (Delegated to ui/theme/Scrims.kt) */
+    val TopScrim: Brush = PlayerTopScrim
+    val BottomScrim: Brush = PlayerBottomScrim
 
     /** Panel backdrop scrim: 30% black */
     val SidePanelScrim = Color.Black.copy(alpha = 0.30f)
 
     /** Portrait bottom sheet backdrop scrim: 60% black */
-    val SheetScrim = Color.Black.copy(alpha = 0.60f)
+    val SheetScrim = OverlayScrim
 
     // =========================================================================
-    // 2. CORNER RADII
+    // 2. CORNER RADII (Delegated to ui/theme/Shape.kt)
     // =========================================================================
-    val RadiusCircle = CircleShape
-    val RadiusPill = RoundedCornerShape(16.dp)
-    val RadiusSmall = RoundedCornerShape(12.dp)
-    val RadiusMedium = RoundedCornerShape(16.dp)
-    val RadiusSheet = RoundedCornerShape(28.dp)
-    val RadiusSidePanel = RoundedCornerShape(topStart = 28.dp, bottomStart = 28.dp)
-    val RadiusBottomSheet = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+    val RadiusCircle = ShapeFull
+    val RadiusPill = ShapeFull
+    val RadiusSmall = ShapeM
+    val RadiusMedium = ShapeCard
+    val RadiusSheet = ShapeDialog
+    val RadiusSidePanel = RoundedCornerShape(topStart = EuthopiarRadii.sheet, bottomStart = EuthopiarRadii.sheet)
+    val RadiusBottomSheet = RoundedCornerShape(topStart = EuthopiarRadii.sheet, topEnd = EuthopiarRadii.sheet)
 
     // =========================================================================
-    // 3. ICON SIZES & TOUCH TARGETS
+    // 3. ICON SIZES & TOUCH TARGETS (4dp/8dp grid, >=48dp touch targets)
     // =========================================================================
-    val TouchTargetMin: Dp = 44.dp
+    val TouchTargetMin: Dp = Dimens.minTouchTarget
     val IconDock: Dp = 22.dp
-    val IconHeader: Dp = 20.dp
+    val IconHeader: Dp = Dimens.iconM
     val IconBackArrow: Dp = 22.dp
-    val IconSeekButton: Dp = 26.dp
-    val IconPlayPause: Dp = 32.dp
-    val IconPill: Dp = 16.dp
-    val IconRow: Dp = 20.dp
-    val IconCheck: Dp = 14.dp
+    val IconSeekButton: Dp = 24.dp
+    val IconPlayPause: Dp = Dimens.iconXL
+    val IconPill: Dp = Dimens.iconS
+    val IconRow: Dp = Dimens.iconM
+    val IconCheck: Dp = Dimens.iconS
 
     val SizeHeaderButton: Dp = 44.dp
-    val SizeSeekButtonLandscape: Dp = 56.dp
-    val SizeSeekButtonPortrait: Dp = 48.dp
+    val SizeSeekButtonLandscape: Dp = Dimens.spacing56
+    val SizeSeekButtonPortrait: Dp = Dimens.spacing48
     val SizePlayPauseLandscape: Dp = 76.dp
     val SizePlayPausePortrait: Dp = 68.dp
-    val SizeExpanderCircle: Dp = 32.dp
-    val SizeActiveDot: Dp = 4.dp
-    val SizeCheckCircle: Dp = 20.dp
-    val SizeLockCircle: Dp = 48.dp
-    val PillMarginTop: Dp = 14.dp
+    val SizeExpanderCircle: Dp = Dimens.spacing32
+    val SizeActiveDot: Dp = Dimens.spacing4
+    val SizeCheckCircle: Dp = Dimens.iconM
+    val SizeLockCircle: Dp = Dimens.minTouchTarget
+    val PillMarginTop: Dp = Dimens.spacing16
 
     // =========================================================================
-    // 4. MOTION & TIMING CONSTANTS (IN MILLISECONDS)
+    // 4. MOTION & TIMING CONSTANTS (<=300ms controls, delegated to Motion.kt)
     // =========================================================================
     const val ControlsAutoHideMs: Long = 3500L
-    const val ControlsShowDuration: Int = 200
-    const val ControlsHideDuration: Int = 180
-    val ControlsSlideOffset: Dp = 8.dp
+    const val ControlsShowDuration: Int = Motion.DurationEnter
+    const val ControlsHideDuration: Int = Motion.DurationExit
+    val ControlsSlideOffset: Dp = Dimens.spacing8
 
-    const val PressFeedbackInMs: Int = 100
-    const val PressFeedbackOutMs: Int = 150
-    const val PressScaleFactor: Float = 0.98f
+    const val PressFeedbackInMs: Int = Motion.DurationSnap
+    const val PressFeedbackOutMs: Int = Motion.DurationExit
+    const val PressScaleFactor: Float = EuthopiarMotionTokens.PressScaleCard
 
     const val PlayPauseCrossfadeMs: Int = 160
     const val SeekRotateDurationMs: Int = 200
     const val SeekRotateDegrees: Float = 20f
 
     const val BufferingDelayMs: Long = 300L
-    const val BufferingFadeMs: Int = 150
+    const val BufferingFadeMs: Int = Motion.DurationExit
     const val BufferingCycleMs: Int = 1100
 
     const val DockChevronRotateMs: Int = 200
-    const val DockExpandDurationMs: Int = 240
-    const val DockCollapseDurationMs: Int = 180
-    const val DockStaggerMs: Int = 40
+    const val DockExpandDurationMs: Int = Motion.DurationEnter
+    const val DockCollapseDurationMs: Int = Motion.DurationExit
 
-    const val HudEnterMs: Int = 120
-    const val HudExitMs: Int = 200
+    const val HudEnterMs: Int = Motion.DurationMicro
+    const val HudExitMs: Int = 180
     const val HudIdleTimeoutMs: Long = 600L
 
-    const val ScrubBadgeEnterMs: Int = 120
-    const val ScrubBadgeExitMs: Int = 160
+    const val ScrubBadgeEnterMs: Int = Motion.DurationMicro
+    const val ScrubBadgeExitMs: Int = Motion.DurationExit
 
-    const val DoubleTapRippleMs: Int = 300
-    const val DoubleTapRippleFadeMs: Int = 200
-    const val DoubleTapWindowMs: Long = 700L
+    const val DoubleTapRippleMs: Int = 280
+    const val DoubleTapRippleFadeMs: Int = 180
 
     const val Pill2XEnterMs: Int = 160
     const val Pill2XExitMs: Int = 120
@@ -205,38 +205,36 @@ object PlayerTokens {
     const val AspectPillHoldMs: Long = 800L
     const val AspectPillCrossfadeMs: Int = 120
 
-    const val FailoverEnterMs: Int = 280
-    const val FailoverExitMs: Int = 200
+    const val FailoverEnterMs: Int = Motion.DurationEnter
+    const val FailoverExitMs: Int = Motion.DurationExit
     const val FailoverCountdownMs: Int = 2500
 
-    const val SidePanelEnterMs: Int = 320
-    const val SidePanelExitMs: Int = 240
-    const val SidePanelScrimFadeMs: Int = 240
-    const val SidePanelTabCrossfadeMs: Int = 180
-    const val SidePanelRowStaggerMs: Int = 40
+    const val SidePanelEnterMs: Int = Motion.DurationSheetEnter
+    const val SidePanelExitMs: Int = Motion.DurationSheetExit
+    const val SidePanelScrimFadeMs: Int = Motion.DurationSheetExit
+    const val SidePanelTabCrossfadeMs: Int = Motion.DurationPopoverEnter
 
-    const val SheetEnterMs: Int = 340
-    const val SheetExitMs: Int = 240
+    const val SheetExitMs: Int = Motion.DurationSheetExit
 
     const val SourcesFooterWaveCycleMs: Long = 960L
     const val SourcesFooterWaveStaggerMs: Long = 160L
-    const val SourcesFooterFadeMs: Int = 150
-    const val SourcesFooterCollapseMs: Int = 220
+    const val SourcesFooterFadeMs: Int = Motion.DurationExit
+    const val SourcesFooterCollapseMs: Int = Motion.DurationEnter
 
     const val SourceRowArrivalPacingMs: Long = 400L
-    const val SourceRowHeightExpandMs: Int = 280
-    const val SourceRowFadeRiseMs: Int = 220
+    const val SourceRowHeightExpandMs: Int = 260
+    const val SourceRowFadeRiseMs: Int = Motion.DurationEnter
 
-    const val ReduceMotionFadeInMs: Int = 120
-    const val ReduceMotionFadeOutMs: Int = 100
+    const val ReduceMotionFadeInMs: Int = Motion.DurationMicro
+    const val ReduceMotionFadeOutMs: Int = Motion.DurationSnap
 
-    // Easings (Calm, premium, no overshoot, no bounce)
-    val EaseOut = CubicBezierEasing(0.0f, 0.0f, 0.2f, 1.0f)
-    val EaseIn = CubicBezierEasing(0.4f, 0.0f, 1.0f, 1.0f)
-    val StandardEasing = FastOutSlowInEasing
+    // Easings (Delegated to ui/theme/Motion.kt)
+    val EaseOut: Easing = Motion.EaseOutQuint
+    val EaseIn: Easing = HudExitEasing
+    val StandardEasing: Easing = Motion.StandardEasing
 
     // =========================================================================
-    // 5. TYPOGRAPHY (Regular & Medium only, never bold)
+    // 5. TYPOGRAPHY (Regular & Medium only, tabular numerals on dynamic values)
     // =========================================================================
     val VideoTextShadow = Shadow(
         color = Color.Black.copy(alpha = 0.35f),
@@ -258,7 +256,8 @@ object PlayerTokens {
         fontWeight = FontWeight.Normal,
         fontSize = 12.sp,
         lineHeight = 16.sp,
-        color = Color.White.copy(alpha = 0.70f),
+        fontFeatureSettings = "tnum",
+        color = EuthopiarColors.TextWhite72,
         shadow = VideoTextShadow
     )
 
@@ -268,7 +267,7 @@ object PlayerTokens {
         fontSize = 13.sp,
         lineHeight = 16.sp,
         fontFeatureSettings = "tnum",
-        color = Color.White.copy(alpha = 0.80f),
+        color = EuthopiarColors.TextWhite82,
         shadow = VideoTextShadow
     )
 
@@ -287,15 +286,15 @@ object PlayerTokens {
         fontSize = 12.sp,
         lineHeight = 16.sp,
         fontFeatureSettings = "tnum",
-        color = Color.White.copy(alpha = 0.70f)
+        color = EuthopiarColors.TextWhite72
     )
 
     val PillText = TextStyle(
         fontFamily = AppFontFamily,
         fontWeight = FontWeight.Medium,
-        fontSize = 11.sp,
-        lineHeight = 14.sp,
-        letterSpacing = 0.08.sp,
+        fontSize = 12.sp,
+        lineHeight = 16.sp,
+        fontFeatureSettings = "tnum",
         color = Color.White
     )
 
@@ -304,15 +303,16 @@ object PlayerTokens {
         fontWeight = FontWeight.Medium,
         fontSize = 13.sp,
         lineHeight = 16.sp,
+        fontFeatureSettings = "tnum",
         color = Color.White
     )
 
     val SheetHeadline = TextStyle(
         fontFamily = AppFontFamily,
         fontWeight = FontWeight.Medium,
-        fontSize = 26.sp,
-        lineHeight = 26.sp,
-        letterSpacing = (-0.5).sp,
+        fontSize = 24.sp,
+        lineHeight = 28.sp,
+        letterSpacing = (-0.3).sp,
         color = Color.White
     )
 
@@ -321,16 +321,16 @@ object PlayerTokens {
         fontWeight = FontWeight.Normal,
         fontSize = 12.sp,
         lineHeight = 16.sp,
-        color = Color.White.copy(alpha = 0.70f)
+        fontFeatureSettings = "tnum",
+        color = EuthopiarColors.TextWhite72
     )
 
     val SectionLabel = TextStyle(
         fontFamily = AppFontFamily,
         fontWeight = FontWeight.Medium,
-        fontSize = 11.sp,
-        lineHeight = 14.sp,
-        letterSpacing = 1.2.sp,
-        color = Color.White.copy(alpha = 0.45f)
+        fontSize = 12.sp,
+        lineHeight = 16.sp,
+        color = EuthopiarColors.TextWhite72
     )
 
     val RowTitle = TextStyle(
@@ -346,7 +346,8 @@ object PlayerTokens {
         fontWeight = FontWeight.Normal,
         fontSize = 12.sp,
         lineHeight = 16.sp,
-        color = Color.White.copy(alpha = 0.70f)
+        fontFeatureSettings = "tnum",
+        color = EuthopiarColors.TextWhite72
     )
 
     val TabLabel = TextStyle(
@@ -362,48 +363,106 @@ object PlayerTokens {
         fontWeight = FontWeight.Normal,
         fontSize = 11.sp,
         lineHeight = 14.sp,
+        fontFeatureSettings = "tnum",
         color = Color.White
     )
 }
 
 /**
- * Checks if device is low-ram/low-end to provide zero-blur solid fallback.
+ * Checks if device is low-ram/low-end to provide solid fallback.
  */
-fun Context.isLowEndDevice(): Boolean {
-    return try {
-        val am = getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
-        am?.isLowRamDevice == true
-    } catch (_: Exception) {
-        false
-    }
-}
+fun Context.isLowEndDevice(): Boolean = isLowEndHardware()
 
 /**
  * Video-Overlay Glass Modifier:
- * Applies black 36% fill + white 6% lift, 0.5dp hairline white 16%, NO blur.
+ * Applies calibrated dark translucent fill + 0.5dp hairline border, honoring AMOLED/low-end fallbacks.
  */
 fun Modifier.videoOverlayGlass(
-    shape: Shape = PlayerTokens.RadiusCircle
-): Modifier = this
-    .clip(shape)
-    .background(PlayerTokens.VideoOverlayGlassFill, shape)
-    .border(HairlineWidth, PlayerTokens.VideoOverlayGlassBorder, shape)
+    shape: Shape = PlayerTokens.RadiusCircle,
+    hazeStateOverride: HazeState? = null
+): Modifier = composed {
+    val context = LocalContext.current
+    val view = LocalView.current
+    val isAmoled = LocalAmoledMode.current
+    val uiBlurEnabled = LocalUiBlurEnabled.current
+    val glassStyle = LocalGlassStyle.current
+    val isLowEnd = remember(context) { context.isLowEndHardware() }
+    val inSeparateWindow = remember(context, view) { isInSeparateComposeWindow(context, view) }
+    val canBlur = uiBlurEnabled && !isLowEnd && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    val activeHaze = if (inSeparateWindow) null else (hazeStateOverride ?: LocalPlayerHazeState.current)
+
+    if (canBlur && activeHaze != null) {
+        return@composed this.adaptiveGlassSurface(
+            shape = shape,
+            cornerRadius = 18.dp,
+            hazeState = activeHaze,
+            appleHazeMaterial = EuthopiarGlassTokens.AppleHazeMaterial.THIN,
+            isAmoled = isAmoled,
+            variant = LiquidGlassVariant.DARK_CRYSTAL
+        )
+    }
+
+    val fillColor = when {
+        inSeparateWindow && canBlur -> PlayerTokens.StandardGlassFill
+        !uiBlurEnabled || isLowEnd -> EuthopiarGlassTokens.fallbackFill(isAmoled).copy(alpha = 0.88f)
+        isAmoled -> PlayerTokens.VideoOverlayGlassFill
+        else -> EuthopiarGlassTokens.chromeFill(isAmoled = false)
+    }
+    this
+        .clip(shape)
+        .background(fillColor, shape)
+        .then(
+            when {
+                glassStyle == GlassStyle.LIQUID && !isLowEnd && uiBlurEnabled -> {
+                    Modifier.liquidGlassButtonEdgeOverlay(shape = shape, isAmoled = isAmoled)
+                }
+                canBlur -> {
+                    Modifier.appleFrostedEdgeIllumination(
+                        shape = shape,
+                        isAmoled = isAmoled,
+                        borderWidth = HairlineWidth,
+                        borderColorOverride = PlayerTokens.VideoOverlayGlassBorder,
+                        showBodySheen = false,
+                        showInnerTopGlow = true
+                    )
+                }
+                else -> Modifier.border(HairlineWidth, PlayerTokens.VideoOverlayGlassBorder, shape)
+            }
+        )
+}
 
 /**
  * Sheet / Panel Glass Modifier:
- * Over scrim. Translucent fill ~74% (or slightly darker base on AMOLED / solid on low-end), hairline on edge facing video, 28dp corners.
+ * Live-video adaptive Haze / Liquid Glass in main window; translucent blur-aware fallback in separate windows.
  */
 fun Modifier.sheetGlass(
     shape: Shape = PlayerTokens.RadiusSheet,
-    border: Boolean = true
+    border: Boolean = true,
+    hazeStateOverride: HazeState? = null
 ): Modifier = composed {
+    val context = LocalContext.current
+    val view = LocalView.current
     val isAmoled = LocalAmoledMode.current
     val uiBlurEnabled = LocalUiBlurEnabled.current
-    val context = LocalContext.current
-    val isLowEnd = remember(context) { context.isLowEndDevice() }
+    val glassStyle = LocalGlassStyle.current
+    val isLowEnd = remember(context) { context.isLowEndHardware() }
+    val inSeparateWindow = remember(context, view) { isInSeparateComposeWindow(context, view) }
+    val canBlur = uiBlurEnabled && !isLowEnd && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    val activeHaze = if (inSeparateWindow) null else (hazeStateOverride ?: LocalPlayerHazeState.current)
+
+    if (canBlur && activeHaze != null) {
+        return@composed this.adaptiveGlassSurface(
+            shape = shape,
+            cornerRadius = 24.dp,
+            hazeState = activeHaze,
+            appleHazeMaterial = EuthopiarGlassTokens.AppleHazeMaterial.REGULAR,
+            isAmoled = isAmoled,
+            variant = LiquidGlassVariant.DARK_CRYSTAL
+        )
+    }
 
     val bgColor = when {
-        !uiBlurEnabled || isLowEnd -> PlayerTokens.LowEndFallbackFill
+        !uiBlurEnabled || isLowEnd || inSeparateWindow -> EuthopiarGlassTokens.fallbackFill(isAmoled)
         isAmoled -> PlayerTokens.SheetGlassAmoledFill
         else -> PlayerTokens.SheetGlassFill
     }
@@ -412,16 +471,44 @@ fun Modifier.sheetGlass(
         .clip(shape)
         .background(bgColor, shape)
         .then(
-            if (border) Modifier.border(HairlineWidth, PlayerTokens.SheetGlassBorder, shape)
-            else Modifier
+            if (!border) {
+                Modifier
+            } else if (glassStyle == GlassStyle.LIQUID && !isLowEnd && uiBlurEnabled) {
+                Modifier.liquidGlassButtonEdgeOverlay(shape = shape, isAmoled = isAmoled)
+            } else if (canBlur) {
+                Modifier.appleFrostedEdgeIllumination(
+                    shape = shape,
+                    isAmoled = isAmoled,
+                    borderWidth = HairlineWidth,
+                    borderColorOverride = PlayerTokens.SheetGlassBorder,
+                    showBodySheen = false,
+                    showInnerTopGlow = true
+                )
+            } else {
+                Modifier.border(HairlineWidth, PlayerTokens.SheetGlassBorder, shape)
+            }
         )
 }
 
 /**
+ * Quiet 0.5dp hairline drawn only along the left edge of a docked side panel facing video.
+ */
+fun Modifier.sheetLeftHairline(
+    color: Color = PlayerTokens.SheetGlassBorder
+): Modifier = drawBehind {
+    val strokePx = HairlineWidth.toPx()
+    drawLine(
+        color = color,
+        start = Offset(strokePx / 2f, 0f),
+        end = Offset(strokePx / 2f, size.height),
+        strokeWidth = strokePx
+    )
+}
+
+/**
  * Standardized Player Press Feedback Modifier:
- * Scales to 98% (never 94%) with 100ms in and 150ms out ease-out.
- * Adds faint white wash on glass (12%) or drops white fill to 88% on white elements.
- * Respects LocalReduceMotion by switching to opacity-only fade (120ms in, 100ms out).
+ * GPU-only scale (`PressScaleFactor = 0.97f`) + subtle wash via `drawBehind` (zero modifier-chain churn).
+ * Respects `LocalReduceMotion` via instant `snap()` scale and opacity-only fade.
  */
 fun Modifier.playerPressable(
     enabled: Boolean = true,
@@ -429,6 +516,7 @@ fun Modifier.playerPressable(
     role: Role? = Role.Button,
     onClickLabel: String? = null,
     interactionSource: MutableInteractionSource? = null,
+    debounceIntervalMs: Long = 0L,
     onLongClick: (() -> Unit)? = null,
     onClick: () -> Unit
 ): Modifier = composed {
@@ -438,16 +526,16 @@ fun Modifier.playerPressable(
 
     val targetScale = when {
         !isPressed || !enabled || reduceMotion -> 1f
-        isWhiteElement -> 0.92f
-        else -> 0.95f
+        isWhiteElement -> EuthopiarMotionTokens.PressScaleLarge
+        else -> PlayerTokens.PressScaleFactor
     }
 
     val scale by animateFloatAsState(
         targetValue = targetScale,
-        animationSpec = if (isPressed) {
-            tween(PlayerTokens.PressFeedbackInMs, easing = PlayerTokens.EaseOut)
-        } else {
-            spring(dampingRatio = 0.62f, stiffness = Spring.StiffnessMedium)
+        animationSpec = when {
+            reduceMotion -> snap()
+            isPressed -> tween(PlayerTokens.PressFeedbackInMs, easing = PlayerTokens.EaseOut)
+            else -> EuthopiarMotionTokens.SpringPress
         },
         label = "playerPressScale"
     )
@@ -462,6 +550,21 @@ fun Modifier.playerPressable(
         label = "playerPressWash"
     )
 
+    val lastClickTime = remember { longArrayOf(-100000L) }
+    val guardedOnClick = remember(onClick, debounceIntervalMs) {
+        {
+            if (debounceIntervalMs <= 0L) {
+                onClick()
+            } else {
+                val now = SystemClock.elapsedRealtime()
+                if (now - lastClickTime[0] >= debounceIntervalMs) {
+                    lastClickTime[0] = now
+                    onClick()
+                }
+            }
+        }
+    }
+
     val clickModifier = if (onLongClick != null) {
         Modifier.combinedClickable(
             interactionSource = actualSource,
@@ -470,7 +573,7 @@ fun Modifier.playerPressable(
             role = role,
             onClickLabel = onClickLabel,
             onLongClick = onLongClick,
-            onClick = onClick
+            onClick = guardedOnClick
         )
     } else {
         Modifier.clickable(
@@ -479,18 +582,28 @@ fun Modifier.playerPressable(
             enabled = enabled,
             role = role,
             onClickLabel = onClickLabel,
-            onClick = onClick
+            onClick = guardedOnClick
         )
     }
 
     this
-        .scale(scale)
-        .then(
+        .graphicsLayer {
+            scaleX = scale
+            scaleY = scale
             if (isWhiteElement) {
-                Modifier.graphicsLayer { alpha = washAlpha }
-            } else if (washAlpha > 0f) {
-                Modifier.background(Color.White.copy(alpha = washAlpha))
-            } else Modifier
+                alpha = washAlpha
+            }
+        }
+        .then(
+            if (!isWhiteElement) {
+                Modifier.drawBehind {
+                    if (washAlpha > 0.001f) {
+                        drawRect(Color.White.copy(alpha = washAlpha))
+                    }
+                }
+            } else {
+                Modifier
+            }
         )
         .then(clickModifier)
 }
@@ -499,7 +612,7 @@ fun Modifier.playerPressable(
  * Resolves the quality icon drawable and concise badge label (e.g. 4K, 1080p, Auto).
  */
 fun resolveQualityIconAndLabel(quality: VideoQualityOption?): Pair<Int, String> {
-    if (quality == null || quality.isAuto || quality.id == "auto") {
+    if (quality == null || ((quality.isAuto || quality.id == "auto") && (quality.height == null || quality.height <= 0))) {
         return R.drawable.ic_quality_all to "Auto"
     }
     val h = quality.height
@@ -531,7 +644,7 @@ fun resolveQualityIconAndLabel(quality: VideoQualityOption?): Pair<Int, String> 
  * Resolves the quality icon drawable and rich human-readable title (e.g. "4K Ultra HD", "1080p Full HD").
  */
 fun resolveQualityFullTitle(quality: VideoQualityOption?): Pair<Int, String> {
-    if (quality == null || quality.isAuto || quality.id == "auto") {
+    if (quality == null || ((quality.isAuto || quality.id == "auto") && (quality.height == null || quality.height <= 0))) {
         return R.drawable.ic_quality_all to "Auto (Adaptive)"
     }
     val h = quality.height
@@ -570,7 +683,7 @@ fun resolvePlaybackResolutionLabel(
     selectedServer: ServerSourceOption?
 ): String {
     val base = when {
-        selectedQuality != null && !selectedQuality.isAuto && selectedQuality.id != "auto" -> {
+        selectedQuality != null && (!selectedQuality.isAuto && selectedQuality.id != "auto" || (selectedQuality.height ?: 0) > 0) -> {
             resolveQualityFullTitle(selectedQuality).second
         }
         !mediaFormatInfo?.resolutionBadge.isNullOrBlank() -> {
@@ -608,7 +721,7 @@ fun resolvePlaybackResolutionLabel(
     }
 
     return if (hdrTag != null && !base.contains("HDR", ignoreCase = true) && !base.contains("Vision", ignoreCase = true)) {
-        "$base · $hdrTag"
+        "$base $hdrTag"
     } else {
         base
     }

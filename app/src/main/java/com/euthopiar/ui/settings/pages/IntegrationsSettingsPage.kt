@@ -67,7 +67,16 @@ import com.euthopiar.core.sync.trakt.TraktDeviceCodeResponse
 import com.euthopiar.ui.components.EuthopiarGlassDialog
 import com.euthopiar.ui.settings.components.*
 import com.euthopiar.ui.theme.AppFontFamily
+import com.euthopiar.ui.theme.AppGlassTypography
+import com.euthopiar.ui.theme.AppTypography
+import com.euthopiar.ui.theme.Dimens
+import com.euthopiar.ui.theme.EuthopiarColors
 import com.euthopiar.ui.theme.LocalReduceMotion
+import com.euthopiar.ui.theme.Motion
+import com.euthopiar.ui.theme.ShapeFull
+import com.euthopiar.ui.theme.ShapeL
+import com.euthopiar.ui.theme.ShapeM
+import com.euthopiar.ui.theme.tabularNumbers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -198,11 +207,11 @@ fun IntegrationsSettingsPage(
             hazeState = hazeState
         )
 
-        // Conditional Child Rows when Debrid is enabled (smooth spring expand/collapse)
+        // Conditional Child Rows when Debrid is enabled (smooth GPU ease-out expand/collapse)
         AnimatedVisibility(
             visible = debridEnabled,
-            enter = if (reduceMotion) fadeIn(snap()) else expandVertically(spring(dampingRatio = 0.82f, stiffness = 380f)) + fadeIn(tween(180)),
-            exit = if (reduceMotion) fadeOut(snap()) else shrinkVertically(spring(dampingRatio = 0.82f, stiffness = 380f)) + fadeOut(tween(180))
+            enter = if (reduceMotion) fadeIn(snap()) else expandVertically(tween(Motion.DurationEnter, easing = Motion.EaseOutQuint)) + fadeIn(tween(Motion.DurationEnter)),
+            exit = if (reduceMotion) fadeOut(snap()) else shrinkVertically(tween(Motion.DurationExit)) + fadeOut(tween(Motion.DurationExit))
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
                 // Active Debrid Provider Selector
@@ -286,166 +295,150 @@ fun IntegrationsSettingsPage(
         }
 
         // Inline Key Editor Card
-        activeKeyEditor?.let { provider ->
-            Spacer(modifier = Modifier.height(14.dp))
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .settingsGlass(
-                        shape = RoundedCornerShape(SettingsTokens.RadiusPopover),
-                        hazeState = hazeState,
-                        blurRadius = 18.dp
-                    )
-                    .padding(18.dp)
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier.weight(1f, fill = false)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Key,
-                                contentDescription = null,
-                                tint = Color.White,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Text(
-                                text = "Configure $provider token",
-                                style = TextStyle(
-                                    fontFamily = AppFontFamily,
-                                    fontWeight = FontWeight.Medium,
-                                    fontSize = 15.sp,
-                                    lineHeight = 20.sp,
-                                    color = SettingsTokens.TextWhite96
-                                ),
-                                maxLines = 1,
-                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
-                            )
-                        }
-
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            // Paste Button
-                            IconButton(
-                                onClick = {
-                                    val text = clipboardManager.getText()?.text
-                                    if (!text.isNullOrBlank()) {
-                                        tempKeyInput = text.trim()
-                                        try { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) } catch (_: Exception) {}
-                                    }
-                                },
-                                modifier = Modifier.size(48.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.ContentPaste,
-                                    contentDescription = "Paste from clipboard",
-                                    tint = SettingsTokens.TextWhite82,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-
-                            // Visibility Toggle
-                            IconButton(
-                                onClick = { keyVisible = !keyVisible },
-                                modifier = Modifier.size(48.dp)
-                            ) {
-                                Icon(
-                                    imageVector = if (keyVisible) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
-                                    contentDescription = "Toggle visibility",
-                                    tint = SettingsTokens.TextWhite82,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-                        }
-                    }
-
-                    Text(
-                        text = "Paste your secret token from your $provider account settings. It will be stored on-device in encrypted DataStore.",
-                        style = TextStyle(
-                            fontFamily = AppFontFamily,
-                            fontWeight = FontWeight.Normal,
-                            fontSize = 12.sp,
-                            lineHeight = 17.sp,
-                            color = SettingsTokens.TextWhite54
-                        )
-                    )
-
-                    // Text Input Field
+        AnimatedVisibility(
+            visible = activeKeyEditor != null,
+            enter = if (reduceMotion) fadeIn(snap()) else expandVertically(tween(Motion.DurationEnter, easing = Motion.EaseOutQuint)) + fadeIn(tween(Motion.DurationEnter)),
+            exit = if (reduceMotion) fadeOut(snap()) else shrinkVertically(tween(Motion.DurationExit)) + fadeOut(tween(Motion.DurationExit))
+        ) {
+            activeKeyEditor?.let { provider ->
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Spacer(modifier = Modifier.height(Dimens.spacing12))
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(SettingsTokens.RadiusControl))
-                            .background(Color.White.copy(alpha = 0.06f))
-                            .border(SettingsTokens.HairlineWidth, SettingsTokens.HairlineBorder, RoundedCornerShape(SettingsTokens.RadiusControl))
-                            .padding(horizontal = 14.dp, vertical = 12.dp)
+                            .clip(ShapeL)
+                            .background(EuthopiarColors.SurfaceLow)
+                            .border(Dimens.HairlineWidth, EuthopiarColors.HairlineBorder, ShapeL)
+                            .padding(Dimens.spacing16)
                     ) {
-                        if (tempKeyInput.isEmpty()) {
-                            Text(
-                                text = "Paste secret API key here...",
-                                style = TextStyle(
-                                    fontFamily = AppFontFamily,
-                                    fontWeight = FontWeight.Normal,
-                                    fontSize = 13.sp,
-                                    color = SettingsTokens.TextWhite40
-                                )
-                            )
-                        }
-                        BasicTextField(
-                            value = tempKeyInput,
-                            onValueChange = { tempKeyInput = it },
-                            singleLine = true,
-                            visualTransformation = if (keyVisible) VisualTransformation.None else PasswordVisualTransformation(),
-                            textStyle = TextStyle(
-                                fontFamily = AppFontFamily,
-                                fontWeight = FontWeight.Normal,
-                                fontSize = 13.sp,
-                                color = Color.White
-                            ),
-                            cursorBrush = SolidColor(Color.White),
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
-
-                    // Bottom Action Row
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.End,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        SettingsPillButton(
-                            text = "Cancel",
-                            onClick = { activeKeyEditor = null },
-                            hazeState = hazeState
-                        )
-
-                        Spacer(modifier = Modifier.width(10.dp))
-
-                        SettingsPillButton(
-                            text = "Save key",
-                            isSolidWhite = true,
-                            onClick = {
-                                val clean = tempKeyInput.trim()
-                                when (provider) {
-                                    "Real-Debrid" -> viewModel.setRealDebridKey(clean)
-                                    "AllDebrid" -> viewModel.setAllDebridKey(clean)
-                                    "TorBox" -> viewModel.setTorBoxKey(clean)
+                        Column(verticalArrangement = Arrangement.spacedBy(Dimens.spacing12)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(Dimens.spacing8),
+                                    modifier = Modifier.weight(1f, fill = false)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Key,
+                                        contentDescription = null,
+                                        tint = EuthopiarColors.TextWhite96,
+                                        modifier = Modifier.size(Dimens.iconM)
+                                    )
+                                    Text(
+                                        text = "Configure $provider token",
+                                        style = AppGlassTypography.sectionTitle,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
                                 }
-                                try { haptic.performHapticFeedback(HapticFeedbackType.LongPress) } catch (_: Exception) {}
-                                activeKeyEditor = null
+
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(Dimens.spacing4),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    // Paste Button
+                                    IconButton(
+                                        onClick = {
+                                            val text = clipboardManager.getText()?.text
+                                            if (!text.isNullOrBlank()) {
+                                                tempKeyInput = text.trim()
+                                                try { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) } catch (_: Exception) {}
+                                            }
+                                        },
+                                        modifier = Modifier.size(Dimens.minTouchTarget)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.ContentPaste,
+                                            contentDescription = "Paste from clipboard",
+                                            tint = EuthopiarColors.TextWhite82,
+                                            modifier = Modifier.size(Dimens.iconM)
+                                        )
+                                    }
+
+                                    // Visibility Toggle
+                                    IconButton(
+                                        onClick = { keyVisible = !keyVisible },
+                                        modifier = Modifier.size(Dimens.minTouchTarget)
+                                    ) {
+                                        Icon(
+                                            imageVector = if (keyVisible) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
+                                            contentDescription = "Toggle visibility",
+                                            tint = EuthopiarColors.TextWhite82,
+                                            modifier = Modifier.size(Dimens.iconM)
+                                        )
+                                    }
+                                }
                             }
-                        )
+
+                            Text(
+                                text = "Stored locally in encrypted DataStore for $provider.",
+                                style = AppGlassTypography.caption
+                            )
+
+                            // Text Input Field
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .defaultMinSize(minHeight = Dimens.minTouchTarget)
+                                    .clip(ShapeM)
+                                    .background(EuthopiarColors.SurfaceMid)
+                                    .border(Dimens.HairlineWidth, EuthopiarColors.HairlineBorder, ShapeM)
+                                    .padding(horizontal = Dimens.spacing16, vertical = Dimens.spacing12),
+                                contentAlignment = Alignment.CenterStart
+                            ) {
+                                if (tempKeyInput.isEmpty()) {
+                                    Text(
+                                        text = "Paste secret API key here...",
+                                        style = AppTypography.bodySmall.copy(color = EuthopiarColors.TextWhite38)
+                                    )
+                                }
+                                BasicTextField(
+                                    value = tempKeyInput,
+                                    onValueChange = { tempKeyInput = it },
+                                    singleLine = true,
+                                    visualTransformation = if (keyVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                                    textStyle = AppTypography.bodySmall.copy(color = EuthopiarColors.TextWhite96),
+                                    cursorBrush = SolidColor(Color.White),
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+
+                            // Bottom Action Row
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(Dimens.spacing12, Alignment.End),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                SettingsPillButton(
+                                    text = "Cancel",
+                                    onClick = { activeKeyEditor = null },
+                                    hazeState = hazeState
+                                )
+
+                                SettingsPillButton(
+                                    text = "Save key",
+                                    isSolidWhite = true,
+                                    onClick = {
+                                        val clean = tempKeyInput.trim()
+                                        when (provider) {
+                                            "Real-Debrid" -> viewModel.setRealDebridKey(clean)
+                                            "AllDebrid" -> viewModel.setAllDebridKey(clean)
+                                            "TorBox" -> viewModel.setTorBoxKey(clean)
+                                        }
+                                        try { haptic.performHapticFeedback(HapticFeedbackType.LongPress) } catch (_: Exception) {}
+                                        activeKeyEditor = null
+                                    }
+                                )
+                            }
+                        }
                     }
+                    Spacer(modifier = Modifier.height(Dimens.spacing12))
                 }
             }
-            Spacer(modifier = Modifier.height(10.dp))
         }
 
         // Section 2: Simkl Watchlist & History (Primary Tracker)
@@ -457,18 +450,18 @@ fun IntegrationsSettingsPage(
                 !isSimklConnected -> "Automatic episode scrobbling, watchlist sync, and watch history for anime, series, and movies."
                 isSimklSyncing -> simklStatusMessage ?: "Syncing watchlist and episode history with Simkl…"
                 simklLastSyncTimestamp > 0L ->
-                    "Last synced ${formatRelativeSyncTime(simklLastSyncTimestamp)} • Two-way scrobbling and watchlist sync active."
-                else -> "Account linked • Ready to sync watchlist and episode history."
+                    "Last synced ${formatRelativeSyncTime(simklLastSyncTimestamp)} — Two-way scrobbling and watchlist sync active."
+                else -> "Account linked — Ready to sync watchlist and episode history."
             }
         }
 
-        Spacer(modifier = Modifier.height(14.dp))
+        Spacer(modifier = Modifier.height(Dimens.spacing12))
 
         SimklSyncSectionCard(
             isConnected = isSimklConnected,
             isValidating = isSimklValidating,
             isSyncing = isSimklSyncing,
-            capabilitySummary = "Watchlist · Watch history · Anime",
+            capabilitySummary = "Watchlist, watch history & anime",
             statusConnectedLabel = "Linked",
             telemetryText = simklSyncTelemetry,
             syncError = if (isSimklConnected) simklSyncError else null,
@@ -486,14 +479,14 @@ fun IntegrationsSettingsPage(
             enter = if (reduceMotion) {
                 fadeIn(snap())
             } else {
-                expandVertically(spring(dampingRatio = 1.0f, stiffness = 440f)) +
-                    fadeIn(tween(160, easing = androidx.compose.animation.core.LinearOutSlowInEasing))
+                expandVertically(tween(Motion.DurationEnter, easing = Motion.EaseOutQuint)) +
+                    fadeIn(tween(Motion.DurationEnter))
             },
             exit = if (reduceMotion) {
                 fadeOut(snap())
             } else {
-                shrinkVertically(spring(dampingRatio = 1.0f, stiffness = 460f)) +
-                    fadeOut(tween(120))
+                shrinkVertically(tween(Motion.DurationExit)) +
+                    fadeOut(tween(Motion.DurationExit))
             }
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
@@ -533,18 +526,18 @@ fun IntegrationsSettingsPage(
                 !isTraktConnected -> "Automatic episode scrobbling, two-way watchlist sync, resume points, watch history, and custom lists."
                 isTraktSyncing -> traktStatusMessage ?: "Syncing watchlist, resume points, and history with Trakt…"
                 traktLastSyncTimestamp > 0L ->
-                    "Last synced ${formatRelativeSyncTime(traktLastSyncTimestamp)} • Resume points and scrobbling active."
+                    "Last synced ${formatRelativeSyncTime(traktLastSyncTimestamp)} — Resume points and scrobbling active."
                 else -> "Ready to sync watchlist, resume points, and watch history."
             }
         }
 
-        Spacer(modifier = Modifier.height(14.dp))
+        Spacer(modifier = Modifier.height(Dimens.spacing12))
 
         TraktSyncSectionCard(
             isConnected = isTraktConnected,
             isValidating = isTraktValidating,
             isSyncing = isTraktSyncing,
-            capabilitySummary = "Watchlist · Resume points · History · Lists",
+            capabilitySummary = "Watchlist, resume points, history & lists",
             statusConnectedLabel = "@$displayTraktUsername",
             telemetryText = traktSyncTelemetry,
             syncError = if (isTraktConnected) traktSyncError else null,
@@ -562,14 +555,14 @@ fun IntegrationsSettingsPage(
             enter = if (reduceMotion) {
                 fadeIn(snap())
             } else {
-                expandVertically(spring(dampingRatio = 1.0f, stiffness = 440f)) +
-                    fadeIn(tween(160, easing = androidx.compose.animation.core.LinearOutSlowInEasing))
+                expandVertically(tween(Motion.DurationEnter, easing = Motion.EaseOutQuint)) +
+                    fadeIn(tween(Motion.DurationEnter))
             },
             exit = if (reduceMotion) {
                 fadeOut(snap())
             } else {
-                shrinkVertically(spring(dampingRatio = 1.0f, stiffness = 460f)) +
-                    fadeOut(tween(120))
+                shrinkVertically(tween(Motion.DurationExit)) +
+                    fadeOut(tween(Motion.DurationExit))
             }
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
@@ -906,13 +899,13 @@ private fun TrackerSyncSectionCard(
 ) {
     val isAmoled = LocalAmoledMode.current
     val haptic = LocalHapticFeedback.current
-    val cardShape = RoundedCornerShape(SettingsTokens.RadiusPopover)
+    val cardShape = ShapeL
     val isActiveSurface = isConnected || isSyncing
 
     val baseFill = if (isActiveSurface) {
         if (isAmoled) palette.amoledFill else palette.lcdFill
     } else {
-        if (isAmoled) Color(0xFF07080B).copy(alpha = 0.94f) else Color(0xFF10131A).copy(alpha = 0.78f)
+        if (isAmoled) EuthopiarColors.GlassFallbackAmoled else EuthopiarColors.GlassFallbackDark
     }
 
     val specularBorderBrush = remember(isActiveSurface, palette) {
@@ -933,13 +926,8 @@ private fun TrackerSyncSectionCard(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .settingsGlass(
-                shape = cardShape,
-                hazeState = hazeState,
-                blurRadius = 22.dp,
-                borderWidth = 0.dp,
-                customFill = baseFill
-            )
+            .clip(cardShape)
+            .background(baseFill)
             .then(
                 if (isActiveSurface) {
                     Modifier.drawBehind {
@@ -959,22 +947,26 @@ private fun TrackerSyncSectionCard(
                 }
             )
             .border(
-                width = SettingsTokens.HairlineWidth,
+                width = Dimens.HairlineWidth,
                 brush = specularBorderBrush,
                 shape = cardShape
             )
-            .padding(horizontal = 18.dp, vertical = 18.dp)
+            .padding(Dimens.spacing20)
     ) {
         Column(
             modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+            verticalArrangement = Arrangement.spacedBy(Dimens.spacing12)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Box(modifier = Modifier.padding(end = 12.dp)) {
+                Box(
+                    modifier = Modifier
+                        .weight(1f, fill = false)
+                        .padding(end = Dimens.spacing12)
+                ) {
                     wordmark()
                 }
 
@@ -1088,12 +1080,8 @@ private fun TrackerSyncSectionCard(
                     if (!syncError.isNullOrBlank()) {
                         Text(
                             text = syncError,
-                            style = TextStyle(
-                                fontFamily = AppFontFamily,
-                                fontWeight = FontWeight.Normal,
-                                fontSize = 12.sp,
-                                lineHeight = 16.5.sp,
-                                color = Color(0xFFFCA5A5)
+                            style = AppTypography.labelMedium.copy(
+                                color = EuthopiarColors.DestructiveText
                             ),
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis
@@ -1139,28 +1127,24 @@ private fun TrackerSyncSectionCard(
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(44.dp)
-                            .clip(CircleShape)
-                            .background(Color.White, CircleShape)
-                            .padding(horizontal = 18.dp),
+                            .height(Dimens.buttonHeight)
+                            .clip(ShapeFull)
+                            .background(Color.White, ShapeFull)
+                            .padding(horizontal = Dimens.spacing16),
                         contentAlignment = Alignment.Center
                     ) {
                         if (isValidating) {
                             CircularProgressIndicator(
-                                modifier = Modifier.size(16.dp),
-                                color = SettingsTokens.TextDark,
+                                modifier = Modifier.size(Dimens.iconS),
+                                color = EuthopiarColors.TextDark,
                                 strokeWidth = 2.dp
                             )
                         } else {
                             Text(
                                 text = palette.connectLabel,
-                                style = TextStyle(
-                                    fontFamily = AppFontFamily,
-                                    fontWeight = FontWeight.SemiBold,
-                                    fontSize = 14.sp,
-                                    lineHeight = 18.sp,
-                                    color = SettingsTokens.TextDark
-                                )
+                                style = AppGlassTypography.primaryButton,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
@@ -1168,13 +1152,13 @@ private fun TrackerSyncSectionCard(
             } else {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(Dimens.spacing12),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Box(
                         modifier = Modifier
                             .weight(1f)
-                            .defaultMinSize(minHeight = 48.dp)
+                            .defaultMinSize(minHeight = Dimens.minTouchTarget)
                             .settingsPressable(
                                 enabled = !isSyncing,
                                 scaleDown = 0.97f,
@@ -1185,52 +1169,42 @@ private fun TrackerSyncSectionCard(
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(44.dp)
-                                .clip(CircleShape)
-                                .background(Color.White, CircleShape)
-                                .padding(horizontal = 16.dp),
+                                .height(Dimens.buttonHeight)
+                                .clip(ShapeFull)
+                                .background(Color.White, ShapeFull)
+                                .padding(horizontal = Dimens.spacing16),
                             contentAlignment = Alignment.Center
                         ) {
                             if (isSyncing) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(Dimens.spacing8)
                                 ) {
                                     CircularProgressIndicator(
-                                        modifier = Modifier.size(15.dp),
-                                        color = SettingsTokens.TextDark,
+                                        modifier = Modifier.size(Dimens.iconS),
+                                        color = EuthopiarColors.TextDark,
                                         strokeWidth = 1.8.dp
                                     )
                                     Text(
                                         text = "Syncing…",
-                                        style = TextStyle(
-                                            fontFamily = AppFontFamily,
-                                            fontWeight = FontWeight.SemiBold,
-                                            fontSize = 13.5.sp,
-                                            color = SettingsTokens.TextDark
-                                        ),
+                                        style = AppGlassTypography.primaryButton,
                                         maxLines = 1
                                     )
                                 }
                             } else {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(Dimens.spacing8)
                                 ) {
                                     Icon(
                                         imageVector = Icons.Outlined.Refresh,
                                         contentDescription = null,
-                                        tint = SettingsTokens.TextDark,
-                                        modifier = Modifier.size(16.dp)
+                                        tint = EuthopiarColors.TextDark,
+                                        modifier = Modifier.size(Dimens.iconS)
                                     )
                                     Text(
                                         text = "Sync now",
-                                        style = TextStyle(
-                                            fontFamily = AppFontFamily,
-                                            fontWeight = FontWeight.SemiBold,
-                                            fontSize = 13.5.sp,
-                                            color = SettingsTokens.TextDark
-                                        ),
+                                        style = AppGlassTypography.primaryButton,
                                         maxLines = 1
                                     )
                                 }
@@ -1241,7 +1215,7 @@ private fun TrackerSyncSectionCard(
                     Box(
                         modifier = Modifier
                             .weight(1f)
-                            .defaultMinSize(minHeight = 48.dp)
+                            .defaultMinSize(minHeight = Dimens.minTouchTarget)
                             .settingsPressable(
                                 scaleDown = 0.97f,
                                 onClick = {
@@ -1254,25 +1228,20 @@ private fun TrackerSyncSectionCard(
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(44.dp)
-                                .clip(CircleShape)
-                                .background(Color.White.copy(alpha = 0.06f), CircleShape)
+                                .height(Dimens.buttonHeight)
+                                .clip(ShapeFull)
+                                .background(EuthopiarColors.SurfaceLow, ShapeFull)
                                 .border(
-                                    SettingsTokens.HairlineWidth,
-                                    SettingsTokens.HairlineBorder,
-                                    CircleShape
+                                    Dimens.HairlineWidth,
+                                    EuthopiarColors.HairlineBorder,
+                                    ShapeFull
                                 )
-                                .padding(horizontal = 16.dp),
+                                .padding(horizontal = Dimens.spacing16),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
                                 text = "Disconnect",
-                                style = TextStyle(
-                                    fontFamily = AppFontFamily,
-                                    fontWeight = FontWeight.Medium,
-                                    fontSize = 13.5.sp,
-                                    color = SettingsTokens.TextWhite88
-                                ),
+                                style = AppGlassTypography.secondaryButton,
                                 maxLines = 1
                             )
                         }

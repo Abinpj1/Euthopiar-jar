@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -63,10 +64,14 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import com.euthopiar.data.preferences.GlassStyle
 import com.euthopiar.ui.theme.ApplyWindowBlurEffect
 import com.euthopiar.ui.theme.EuthopiarGlassTokens
+import com.euthopiar.ui.theme.EuthopiarLiquidGlassTokens
 import com.euthopiar.ui.theme.LocalAmoledMode
+import com.euthopiar.ui.theme.LocalGlassStyle
 import com.euthopiar.ui.theme.LocalUiBlurEnabled
+import com.euthopiar.ui.theme.isLowEndHardware
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
@@ -84,6 +89,10 @@ import com.euthopiar.data.preferences.PreferencesRepository
 import com.euthopiar.download.DownloadRepository
 import com.euthopiar.download.StoragePreflightResult
 import com.euthopiar.ui.theme.AppFontFamily
+import com.euthopiar.ui.theme.Dimens
+import com.euthopiar.ui.theme.EuthopiarColors
+import com.euthopiar.ui.theme.ShapeXS
+import com.euthopiar.ui.theme.tabularNumbers
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -201,7 +210,7 @@ fun DownloadSourcesSheet(
         if (detail.type == MediaType.TV_SERIES || detail.type == MediaType.ANIME) {
             val ep = effectiveEpisode
             if (ep != null) {
-                "${detail.title} · S${ep.seasonNumber ?: 1}E${ep.episodeNumber ?: 1}"
+                "${detail.title} — S${ep.seasonNumber ?: 1}E${ep.episodeNumber ?: 1}"
             } else {
                 detail.title
             }
@@ -309,12 +318,20 @@ fun DownloadSourcesSheet(
         DownloadTokens.parseRuntimeMinutes(effectiveEpisode?.duration ?: detail.duration)
     }
 
+    val dlContext = LocalContext.current
     val isAmoled = LocalAmoledMode.current
     val uiBlurEnabled = LocalUiBlurEnabled.current
-    val sheetContainerColor = EuthopiarGlassTokens.sheetWindowFill(
-        isAmoled = isAmoled,
-        blurEnabled = uiBlurEnabled
-    )
+    val isLiquidGlass = LocalGlassStyle.current == com.euthopiar.data.preferences.GlassStyle.LIQUID
+    val effectiveBlur = uiBlurEnabled && !dlContext.isLowEndHardware()
+    val sheetContainerColor = if (isLiquidGlass && effectiveBlur) {
+        if (isAmoled) EuthopiarLiquidGlassTokens.GlazeAmoled.copy(alpha = 0.56f)
+        else EuthopiarLiquidGlassTokens.GlazeDark.copy(alpha = 0.48f)
+    } else {
+        EuthopiarGlassTokens.sheetWindowFill(
+            isAmoled = isAmoled,
+            blurEnabled = effectiveBlur
+        )
+    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -325,7 +342,8 @@ fun DownloadSourcesSheet(
             topEnd = DownloadTokens.sheetCornerRadius
         ),
         containerColor = sheetContainerColor,
-        scrimColor = DownloadTokens.scrimColor,
+        tonalElevation = 0.dp,
+        scrimColor = if (isLiquidGlass) Color.Black.copy(alpha = 0.44f) else DownloadTokens.scrimColor,
         dragHandle = {
             Box(
                 modifier = Modifier
@@ -513,14 +531,14 @@ fun EditorialDownloadContent(
             )
             .windowInsetsPadding(WindowInsets.navigationBars)
     ) {
-        // Pinned Header: Line 1 (title · common resolution), Line 2 ("Downloads" 30sp Medium)
+        // Pinned Header: Line 1 (title + resolution), Line 2 ("Downloads" 30sp Medium)
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .graphicsLayer { alpha = headerAlpha.value }
         ) {
             val line1 = if (!commonResolution.isNullOrBlank()) {
-                "$title · $commonResolution"
+                "$title ($commonResolution)"
             } else {
                 title
             }
@@ -532,12 +550,12 @@ fun EditorialDownloadContent(
                     fontWeight = FontWeight.Normal,
                     fontSize = 12.sp,
                     color = DownloadTokens.textMuted
-                ),
+                ).tabularNumbers(),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
 
-            Spacer(modifier = Modifier.height(6.dp))
+            Spacer(modifier = Modifier.height(Dimens.spacing8))
 
             Text(
                 text = "Downloads",
@@ -545,11 +563,12 @@ fun EditorialDownloadContent(
                     fontFamily = AppFontFamily,
                     fontWeight = FontWeight.Medium,
                     fontSize = 30.sp,
-                    lineHeight = 30.sp,
+                    lineHeight = 32.sp,
                     letterSpacing = (-0.04).em,
-                    fontFeatureSettings = "tnum",
                     color = DownloadTokens.textPrimary
-                ),
+                ).tabularNumbers(),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.semantics { heading() }
             )
         }
@@ -589,23 +608,28 @@ fun EditorialDownloadContent(
                             ),
                             textAlign = TextAlign.Center
                         )
-                        Spacer(modifier = Modifier.height(12.dp))
-                        Text(
-                            text = "Retry",
-                            style = TextStyle(
-                                fontFamily = AppFontFamily,
-                                fontWeight = FontWeight.Medium,
-                                fontSize = 14.sp,
-                                color = DownloadTokens.textPrimary
-                            ),
+                        Spacer(modifier = Modifier.height(Dimens.spacing8))
+                        Box(
                             modifier = Modifier
+                                .defaultMinSize(minWidth = Dimens.minTouchTarget, minHeight = Dimens.minTouchTarget)
                                 .clickable(
                                     interactionSource = remember { MutableInteractionSource() },
                                     indication = null,
                                     onClick = onRetry
                                 )
-                                .padding(8.dp)
-                        )
+                                .padding(horizontal = Dimens.spacing12),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "Retry",
+                                style = TextStyle(
+                                    fontFamily = AppFontFamily,
+                                    fontWeight = FontWeight.Medium,
+                                    fontSize = 14.sp,
+                                    color = DownloadTokens.textPrimary
+                                )
+                            )
+                        }
                     }
                 }
             }
@@ -662,23 +686,28 @@ fun EditorialDownloadContent(
                                 textAlign = TextAlign.Center
                             )
                             if (selectedTab != DownloadTab.ALL && allStreams.isNotEmpty()) {
-                                Spacer(modifier = Modifier.height(10.dp))
-                                Text(
-                                    text = "View all sources",
-                                    style = TextStyle(
-                                        fontFamily = AppFontFamily,
-                                        fontWeight = FontWeight.Medium,
-                                        fontSize = 13.sp,
-                                        color = DownloadTokens.textPrimary
-                                    ),
+                                Spacer(modifier = Modifier.height(Dimens.spacing8))
+                                Box(
                                     modifier = Modifier
+                                        .defaultMinSize(minWidth = Dimens.minTouchTarget, minHeight = Dimens.minTouchTarget)
                                         .clickable(
                                             interactionSource = remember { MutableInteractionSource() },
                                             indication = null,
                                             onClick = { selectedTab = DownloadTab.ALL }
                                         )
-                                        .padding(6.dp)
-                                )
+                                        .padding(horizontal = Dimens.spacing12),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = "View all sources",
+                                        style = TextStyle(
+                                            fontFamily = AppFontFamily,
+                                            fontWeight = FontWeight.Medium,
+                                            fontSize = 13.sp,
+                                            color = DownloadTokens.textPrimary
+                                        )
+                                    )
+                                }
                             }
                         }
                     }

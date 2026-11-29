@@ -1,15 +1,16 @@
 package com.euthopiar.ui.walkthrough
 
+import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -26,12 +27,12 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -46,8 +47,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import com.euthopiar.ui.theme.adaptiveHorizontalSafePadding
-import com.euthopiar.ui.theme.rememberWindowDimensions
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -66,6 +65,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -74,38 +74,36 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
-import com.euthopiar.ui.settings.components.SettingsTokens
-import com.euthopiar.ui.settings.components.settingsPressable
-import com.euthopiar.ui.theme.AppFontFamily
+import com.euthopiar.ui.theme.AppGlassTypography
+import com.euthopiar.ui.theme.AppTypography
+import com.euthopiar.ui.theme.Dimens
+import com.euthopiar.ui.theme.EuthopiarColors
+import com.euthopiar.ui.theme.EuthopiarMotionTokens
+import com.euthopiar.ui.theme.EuthopiarRadii
 import com.euthopiar.ui.theme.LocalAmoledMode
 import com.euthopiar.ui.theme.LocalReduceMotion
-import android.os.Build
-import androidx.compose.animation.core.animateFloatAsState
+import com.euthopiar.ui.theme.Motion
+import com.euthopiar.ui.theme.adaptiveHorizontalSafePadding
+import com.euthopiar.ui.theme.euthopiarGlassCard
+import com.euthopiar.ui.theme.pressable
+import com.euthopiar.ui.theme.rememberWindowDimensions
+import com.euthopiar.ui.theme.tabularNumbers
 import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.HazeStyle
-import dev.chrisbanes.haze.HazeTint
-import dev.chrisbanes.haze.hazeEffect
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 /**
- * 120-FPS Master-Crafted Interactive Spotlight Walkthrough Overlay.
+ * Interactive Spotlight Walkthrough Overlay.
  *
- * Designed with the 3 Core Skills:
- * - **Emil Kowalski Physics**: Smooth aperture dissolve-and-bloom on navigation,
- *   concentric scale bloom (0.94x -> 1.0x) with tuned spring dynamics (damping 0.76f, stiffness 420f),
- *   and fluid card content crossfades with automatic height morphing.
- * - **Taste**: Minimalist typography, subtle hairline borders (0.5dp), pristine dark glass surfaces,
- *   and generous breathing room respecting camera notches and dynamic islands.
- * - **Impeccable**: Zero coordinate jitter or motion fighting during screen navigation slides,
- *   100% reliable tap handling, and safe back navigation to protect the backstack.
+ * - Aperture dissolve-and-bloom with GPU `graphicsLayer` card emergence.
+ * - Uses canonical [euthopiarGlassCard] (respecting [LocalUiBlurEnabled], low-end RAM, and AMOLED).
+ * - Strict 48dp touch targets, sentence-case calm copy, tabular step indicator, and [LocalReduceMotion].
  */
 @Composable
 fun SpotlightWalkthroughOverlay(
@@ -152,7 +150,11 @@ fun SpotlightWalkthroughOverlay(
 
     val overlayAlpha by animateFloatAsState(
         targetValue = if (step != WalkthroughStep.NONE) 1f else 0f,
-        animationSpec = tween(220, easing = FastOutSlowInEasing),
+        animationSpec = when {
+            reduceMotion -> snap()
+            step != WalkthroughStep.NONE -> tween(Motion.DurationEnter, easing = Motion.EaseOutQuint)
+            else -> tween(Motion.DurationExit, easing = Motion.EaseOutQuint)
+        },
         label = "spotlightOverlayAlpha"
     )
 
@@ -161,17 +163,23 @@ fun SpotlightWalkthroughOverlay(
     // Track the overlay's root position to offset targets with sub-pixel precision
     var overlayPositionInRoot by remember { mutableStateOf(Offset.Zero) }
 
-    // Pulsing halo alpha animation (60/120 FPS continuous)
-    val infiniteTransition = rememberInfiniteTransition(label = "walkthroughHalo")
-    val pulseAlpha by infiniteTransition.animateFloat(
-        initialValue = 0.45f,
-        targetValue = 0.95f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1000, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "pulseAlpha"
-    )
+    // Pulsing halo alpha only when active and motion is enabled
+    val pulseAlpha: Float
+    if (!reduceMotion && step != WalkthroughStep.NONE) {
+        val infiniteTransition = rememberInfiniteTransition(label = "walkthroughHalo")
+        val animatedPulse by infiniteTransition.animateFloat(
+            initialValue = 0.45f,
+            targetValue = 0.90f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(1000, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "pulseAlpha"
+        )
+        pulseAlpha = animatedPulse
+    } else {
+        pulseAlpha = 0.72f
+    }
 
     // Calculate local coordinates of target relative to this overlay
     val localTarget = remember(rawTargetHighlight, overlayPositionInRoot) {
@@ -190,17 +198,17 @@ fun SpotlightWalkthroughOverlay(
     // Active settled target: only updates when layout is settled to prevent coordinate jitter
     var activeTarget by remember { mutableStateOf<WalkthroughHighlight?>(null) }
     val cutoutAlpha = remember { Animatable(0f) }
-    val apertureScale = remember { Animatable(0.94f) }
+    val apertureScale = remember { Animatable(EuthopiarMotionTokens.PopoverInitialScale) }
 
-    // Emil Kowalski "Dissolve & Bloom" motion architecture
     LaunchedEffect(localTarget, step) {
         if (localTarget == null) {
-            // Step transition initiated: dissolve aperture smoothly (140ms)
-            cutoutAlpha.animateTo(0f, tween(140, easing = FastOutLinearInEasing))
+            if (reduceMotion) {
+                cutoutAlpha.snapTo(0f)
+            } else {
+                cutoutAlpha.animateTo(0f, tween(Motion.DurationPopoverExit, easing = Motion.EaseOutQuint))
+            }
             activeTarget = null
         } else {
-            // New screen arrived: wait 80ms for navigation slide to finish settling
-            // so we capture the true stable resting coordinates without jitter!
             if (!reduceMotion) {
                 delay(80)
             }
@@ -210,14 +218,14 @@ fun SpotlightWalkthroughOverlay(
                 apertureScale.snapTo(1.0f)
                 cutoutAlpha.snapTo(1f)
             } else {
-                apertureScale.snapTo(0.94f)
+                apertureScale.snapTo(EuthopiarMotionTokens.PopoverInitialScale)
                 launch {
                     apertureScale.animateTo(
                         targetValue = 1.0f,
                         animationSpec = spring(dampingRatio = 0.76f, stiffness = 420f)
                     )
                 }
-                cutoutAlpha.animateTo(1f, tween(220, easing = FastOutSlowInEasing))
+                cutoutAlpha.animateTo(1f, tween(Motion.DurationEnter, easing = Motion.EaseOutQuint))
             }
         }
     }
@@ -244,7 +252,6 @@ fun SpotlightWalkthroughOverlay(
                     compositingStrategy = CompositingStrategy.Offscreen
                 }
                 .drawWithContent {
-                    // Velvet dark scrim
                     drawRect(color = Color.Black.copy(alpha = 0.82f))
 
                     val alpha = cutoutAlpha.value
@@ -264,7 +271,7 @@ fun SpotlightWalkthroughOverlay(
                             target.cornerRadiusPx * scale
                         )
 
-                        // 1. Clear window (edge-to-edge at scale = 1.0)
+                        // Clear cutout window
                         drawRoundRect(
                             color = Color.Transparent,
                             topLeft = scaledRect.topLeft,
@@ -273,20 +280,20 @@ fun SpotlightWalkthroughOverlay(
                             blendMode = BlendMode.Clear
                         )
 
-                        // 2. Crisp hairline halo precisely tracing the blooming perimeter
+                        // Crisp halo tracing the blooming perimeter
                         drawRoundRect(
                             color = Color.White.copy(alpha = pulseAlpha * alpha),
                             topLeft = scaledRect.topLeft,
                             size = scaledRect.size,
                             cornerRadius = cornerRadius,
-                            style = Stroke(width = 1.5.dp.toPx())
+                            style = Stroke(width = Dimens.StrokeWidthEmphasized.toPx())
                         )
                     }
                 }
         )
 
-        // 2. Background Touch Blocker (Protects background from mis-taps)
-        val tolerancePx = with(density) { 8.dp.toPx() }
+        // 2. Background Touch Blocker
+        val tolerancePx = with(density) { Dimens.spacing8.toPx() }
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -308,7 +315,6 @@ fun SpotlightWalkthroughOverlay(
         )
 
         // 3. Highlight Click Handler (For Step 1 Profile & Step 2 Plugins)
-        // Dedicated responsive target ensures instant navigation on touch
         if (target != null && !target.isInteractive && cutoutAlpha.value > 0.4f) {
             val hb = target.bounds
             with(density) {
@@ -336,28 +342,25 @@ fun SpotlightWalkthroughOverlay(
             }
         }
 
-        // 4. Floating Cheerful Guidance Card with Fluid Content Morphing
+        // 4. Floating Glass Guidance Card with GPU Entrance
         val effectiveStep = if (step != WalkthroughStep.NONE) step else displayedStep
         val cardData = when (effectiveStep) {
             WalkthroughStep.STEP_1_PROFILE -> WalkthroughCardData(
-                stepLabel = "STEP 1 OF 3",
-                categoryTag = "STREAMING ENGINE",
-                title = "Unlock Unlimited Streaming",
-                description = "Welcome to Euthopiar! To watch movies and TV series, let's link your community streaming providers. Tap your Profile to get started.",
+                stepLabel = "Step 1 of 3",
+                title = "Add your sources",
+                description = "Open your Profile to link community streaming providers.",
                 isFinalStep = false
             )
             WalkthroughStep.STEP_2_PLUGINS_TILE -> WalkthroughCardData(
-                stepLabel = "STEP 2 OF 3",
-                categoryTag = "CONFIGURATION",
-                title = "The Provider Hub",
-                description = "This is your media engine. Tap Plugins & Scrapers to configure community repositories and active scrapers.",
+                stepLabel = "Step 2 of 3",
+                title = "Plugins & scrapers",
+                description = "Tap Plugins & Scrapers to manage repositories and active providers.",
                 isFinalStep = false
             )
             WalkthroughStep.STEP_3_INSTALL_REPO -> WalkthroughCardData(
-                stepLabel = "STEP 3 OF 3",
-                categoryTag = "INSTANT SETUP",
-                title = "Sync Your First Engine",
-                description = "Paste a custom repository link or tap 'Sync official repositories' below to instantly load verified providers and start streaming!",
+                stepLabel = "Step 3 of 3",
+                title = "Install a repository",
+                description = "Paste a repository link or sync the official repositories below to load providers.",
                 isFinalStep = true
             )
             WalkthroughStep.NONE -> null
@@ -366,78 +369,74 @@ fun SpotlightWalkthroughOverlay(
         if (cardData != null) {
             val windowDims = rememberWindowDimensions()
             val isCutoutNearBottom = (target?.bounds?.top ?: (screenHeightPx / 2f)) > (screenHeightPx * 0.45f)
-            val cardShape = RoundedCornerShape(24.dp)
-            val cardBg = if (isAmoled) Color(0xF605070A) else Color(0xF40D111A)
+            val cardShape = RoundedCornerShape(EuthopiarRadii.pill)
+            val liftPx = with(density) { Dimens.spacing12.toPx() } * if (isCutoutNearBottom) -1f else 1f
 
-            // Safe insets to respect punch holes, camera notches, and dynamic islands
+            // Safe insets respecting notches, navigation bars, and side rail
             val statusBarInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
             val topSafePadding = if (windowDims.isCompactHeight) {
-                maxOf(16.dp, statusBarInset + 8.dp)
+                maxOf(Dimens.spacing16, statusBarInset + Dimens.spacing8)
             } else {
-                maxOf(64.dp, statusBarInset + 20.dp)
+                maxOf(Dimens.spacing64, statusBarInset + Dimens.spacing20)
             }
             val navBarInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
             val bottomSafePadding = if (windowDims.isCompactHeight) {
-                maxOf(16.dp, navBarInset + 8.dp)
+                maxOf(Dimens.spacing16, navBarInset + Dimens.spacing8)
             } else {
-                maxOf(24.dp, navBarInset + 16.dp)
+                maxOf(Dimens.spacing24, navBarInset + Dimens.spacing16)
             }
 
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .zIndex(10f)
-                    .adaptiveHorizontalSafePadding(baseStart = 20.dp, baseEnd = 20.dp, includeRailClearance = false)
+                    .adaptiveHorizontalSafePadding(
+                        baseStart = Dimens.spacing16,
+                        baseEnd = Dimens.spacing16,
+                        includeRailClearance = true
+                    )
                     .padding(
-                        top = if (isCutoutNearBottom) topSafePadding else 16.dp,
-                        bottom = if (isCutoutNearBottom) 16.dp else bottomSafePadding
+                        top = if (isCutoutNearBottom) topSafePadding else Dimens.spacing16,
+                        bottom = if (isCutoutNearBottom) Dimens.spacing16 else bottomSafePadding
                     ),
                 contentAlignment = if (isCutoutNearBottom) Alignment.TopCenter else Alignment.BottomCenter
             ) {
                 Box(
                     modifier = Modifier
-                        .widthIn(max = if (windowDims.isWideViewport) 440.dp else 390.dp)
+                        .widthIn(max = Dimens.maxDialogWidth)
                         .fillMaxWidth()
-                        .heightIn(max = windowDims.dialogMaxHeight(verticalMargin = 48.dp))
-                        .clip(cardShape)
-                        .then(
-                            if (hazeState != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                                Modifier.hazeEffect(
-                                    state = hazeState,
-                                    style = HazeStyle(
-                                        backgroundColor = cardBg,
-                                        tint = HazeTint(cardBg.copy(alpha = 0.78f)),
-                                        blurRadius = 24.dp
-                                    )
-                                )
-                            } else Modifier
+                        .heightIn(max = windowDims.dialogMaxHeight(verticalMargin = Dimens.spacing48))
+                        .graphicsLayer {
+                            if (!reduceMotion) {
+                                val t = overlayAlpha
+                                val s = EuthopiarMotionTokens.CardRevealInitialScale +
+                                    (1f - EuthopiarMotionTokens.CardRevealInitialScale) * t
+                                scaleX = s
+                                scaleY = s
+                                translationY = (1f - t) * liftPx
+                                transformOrigin = TransformOrigin(0.5f, if (isCutoutNearBottom) 0f else 1f)
+                            }
+                        }
+                        .euthopiarGlassCard(
+                            shape = cardShape,
+                            hazeState = hazeState,
+                            isAmoled = isAmoled,
+                            useSpecularBrush = true
                         )
-                        .background(cardBg)
-                        .border(
-                            width = 0.5.dp,
-                            color = Color.White.copy(alpha = 0.18f),
-                            shape = cardShape
-                        )
-                        .animateContentSize(
-                            animationSpec = spring(
-                                dampingRatio = 0.85f,
-                                stiffness = 420f
-                            )
-                        )
-                        .padding(horizontal = 22.dp, vertical = 20.dp)
+                        .padding(horizontal = Dimens.spacing20, vertical = Dimens.spacing20)
                 ) {
                     AnimatedContent(
                         targetState = cardData,
                         transitionSpec = {
                             if (reduceMotion) {
-                                fadeIn(animationSpec = tween(140)).togetherWith(fadeOut(animationSpec = tween(100)))
+                                fadeIn(snap()).togetherWith(fadeOut(snap()))
                             } else {
-                                (fadeIn(animationSpec = tween(220, delayMillis = 40)) +
-                                 slideInVertically(animationSpec = spring(0.82f, 400f)) { (it * 0.12f).roundToInt() })
-                                .togetherWith(
-                                    fadeOut(animationSpec = tween(120)) +
-                                    slideOutVertically(animationSpec = tween(120)) { (-it * 0.08f).roundToInt() }
-                                )
+                                (fadeIn(animationSpec = tween(Motion.DurationEnter, easing = Motion.EaseOutQuint)) +
+                                    slideInVertically(animationSpec = EuthopiarMotionTokens.SpringSpatial) { (it * 0.12f).roundToInt() })
+                                    .togetherWith(
+                                        fadeOut(animationSpec = tween(Motion.DurationExit, easing = Motion.EaseOutQuint)) +
+                                            slideOutVertically(animationSpec = tween(Motion.DurationExit, easing = Motion.EaseOutQuint)) { (-it * 0.08f).roundToInt() }
+                                    )
                             }
                         },
                         label = "walkthroughCardContent"
@@ -448,129 +447,99 @@ fun SpotlightWalkthroughOverlay(
                                 .verticalScroll(rememberScrollState()),
                             horizontalAlignment = Alignment.Start
                         ) {
-                            // Header Row: Step Pill + Skip Tour Action
+                            // Header Row: Tabular Step Pill + Skip Action
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                // Step Pill + Category Tag
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f, fill = false)
+                                        .clip(CircleShape)
+                                        .background(EuthopiarColors.SurfaceElevated)
+                                        .border(
+                                            width = Dimens.HairlineWidth,
+                                            color = EuthopiarColors.HairlineBorder,
+                                            shape = CircleShape
+                                        )
+                                        .padding(horizontal = Dimens.spacing12, vertical = Dimens.spacing4)
                                 ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .clip(CircleShape)
-                                            .background(Color.White.copy(alpha = 0.12f))
-                                            .border(
-                                                width = 0.5.dp,
-                                                color = Color.White.copy(alpha = 0.22f),
-                                                shape = CircleShape
-                                            )
-                                            .padding(horizontal = 10.dp, vertical = 3.dp)
-                                    ) {
-                                        Text(
-                                            text = data.stepLabel,
-                                            style = TextStyle(
-                                                fontFamily = AppFontFamily,
-                                                fontWeight = FontWeight.Bold,
-                                                fontSize = 10.5.sp,
-                                                letterSpacing = 0.8.sp,
-                                                color = Color.White
-                                            )
-                                        )
-                                    }
-
                                     Text(
-                                        text = data.categoryTag,
-                                        style = TextStyle(
-                                            fontFamily = AppFontFamily,
-                                            fontWeight = FontWeight.Medium,
-                                            fontSize = 11.sp,
-                                            letterSpacing = 0.5.sp,
-                                            color = SettingsTokens.TextWhite54
-                                        )
+                                        text = data.stepLabel,
+                                        style = AppTypography.labelSmall.tabularNumbers().copy(
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = Color.White
+                                        ),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
 
-                                // Skippable button for app updates or when target bounds timed out
                                 if (isSkippable || targetTimeoutReached) {
                                     Box(
                                         modifier = Modifier
-                                            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                                            .clip(RoundedCornerShape(8.dp))
-                                            .settingsPressable(
+                                            .defaultMinSize(
+                                                minWidth = Dimens.minTouchTarget,
+                                                minHeight = Dimens.minTouchTarget
+                                            )
+                                            .clip(RoundedCornerShape(EuthopiarRadii.s))
+                                            .pressable(
+                                                onClickLabel = "Skip walkthrough",
                                                 onClick = { coordinator.skip(context) }
                                             )
-                                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                                            .padding(horizontal = Dimens.spacing12, vertical = Dimens.spacing8),
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Text(
-                                            text = "Skip Tour",
-                                            style = TextStyle(
-                                                fontFamily = AppFontFamily,
+                                            text = "Skip",
+                                            style = AppGlassTypography.caption.copy(
                                                 fontWeight = FontWeight.Medium,
-                                                fontSize = 12.5.sp,
-                                                color = SettingsTokens.TextWhite54
-                                            )
+                                                color = EuthopiarColors.TextWhite72
+                                            ),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                     }
                                 }
                             }
 
-                            Spacer(modifier = Modifier.height(14.dp))
+                            Spacer(modifier = Modifier.height(Dimens.spacing12))
 
-                            // Cheerful, Tasteful Title
                             Text(
                                 text = data.title,
-                                style = TextStyle(
-                                    fontFamily = AppFontFamily,
-                                    fontWeight = FontWeight.SemiBold,
-                                    fontSize = 19.sp,
-                                    lineHeight = 24.sp,
-                                    letterSpacing = (-0.2).sp,
-                                    color = Color.White
-                                )
+                                style = AppGlassTypography.sheetTitle,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
                             )
 
-                            Spacer(modifier = Modifier.height(7.dp))
+                            Spacer(modifier = Modifier.height(Dimens.spacing8))
 
-                            // Cheerful, Legible Description
                             Text(
                                 text = data.description,
-                                style = TextStyle(
-                                    fontFamily = AppFontFamily,
-                                    fontWeight = FontWeight.Normal,
-                                    fontSize = 13.5.sp,
-                                    lineHeight = 20.sp,
-                                    color = SettingsTokens.TextWhite72
-                                )
+                                style = AppGlassTypography.body
                             )
 
-                            // Final Step Completion Button
                             if (data.isFinalStep) {
-                                Spacer(modifier = Modifier.height(20.dp))
+                                Spacer(modifier = Modifier.height(Dimens.spacing20))
                                 Box(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .height(44.dp)
+                                        .height(Dimens.buttonHeight)
                                         .clip(CircleShape)
-                                    .background(Color.White)
-                                    .settingsPressable(
-                                        onClick = { coordinator.complete(context) }
-                                    ),
+                                        .background(Color.White)
+                                        .pressable(
+                                            onClickLabel = "Finish walkthrough",
+                                            onClick = { coordinator.complete(context) }
+                                        )
+                                        .padding(horizontal = Dimens.spacing16),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Text(
-                                        text = "Got It — Let's Stream!",
-                                        style = TextStyle(
-                                            fontFamily = AppFontFamily,
-                                            fontWeight = FontWeight.Bold,
-                                            fontSize = 14.sp,
-                                            letterSpacing = 0.2.sp,
-                                            color = SettingsTokens.TextDark
-                                        )
+                                        text = "Finish setup",
+                                        style = AppGlassTypography.primaryButton,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
                             }
@@ -584,7 +553,6 @@ fun SpotlightWalkthroughOverlay(
 
 private data class WalkthroughCardData(
     val stepLabel: String,
-    val categoryTag: String,
     val title: String,
     val description: String,
     val isFinalStep: Boolean

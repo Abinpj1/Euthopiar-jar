@@ -42,6 +42,9 @@ class AppearanceSettingsViewModel(application: Application) : AndroidViewModel(a
     private val _uiBlurEnabled = kotlinx.coroutines.flow.MutableStateFlow(true)
     val uiBlurEnabled: StateFlow<Boolean> = _uiBlurEnabled
 
+    private val _glassStyle = kotlinx.coroutines.flow.MutableStateFlow(GlassStyle.FROSTED)
+    val glassStyle: StateFlow<GlassStyle> = _glassStyle
+
     init {
         viewModelScope.launch {
             prefs.contentRegionPreset.collect { _contentRegionPreset.value = it }
@@ -69,6 +72,9 @@ class AppearanceSettingsViewModel(application: Application) : AndroidViewModel(a
         }
         viewModelScope.launch {
             prefs.uiBlurEnabled.collect { _uiBlurEnabled.value = it }
+        }
+        viewModelScope.launch {
+            prefs.glassStyle.collect { _glassStyle.value = it }
         }
     }
 
@@ -117,6 +123,17 @@ class AppearanceSettingsViewModel(application: Application) : AndroidViewModel(a
         viewModelScope.launch { prefs.setUiBlurEnabled(enabled) }
     }
 
+    fun setGlassStyle(style: GlassStyle) {
+        _glassStyle.value = style
+        viewModelScope.launch {
+            prefs.setGlassStyle(style)
+            if (style == GlassStyle.LIQUID && !_uiBlurEnabled.value) {
+                _uiBlurEnabled.value = true
+                prefs.setUiBlurEnabled(true)
+            }
+        }
+    }
+
     fun resetDefaults() {
         setContentRegionPreset(ContentRegionPreset.GLOBAL)
         setNavbarStyle(NavbarStyle.FLOATING)
@@ -125,6 +142,7 @@ class AppearanceSettingsViewModel(application: Application) : AndroidViewModel(a
         setTop10Style(Top10Style.PosterTinted)
         setLongPressStyle(LongPressSheetStyle.HERO_PEEK)
         setUiBlurEnabled(true)
+        setGlassStyle(GlassStyle.FROSTED)
         setReduceMotion(false)
         setAmoledMode(true)
     }

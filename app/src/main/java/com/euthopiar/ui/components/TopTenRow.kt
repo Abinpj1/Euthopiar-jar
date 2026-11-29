@@ -159,9 +159,10 @@ fun rememberPosterTint(
         }
     }
 
+    val reduceMotion = LocalReduceMotion.current
     val animatedTint by animateColorAsState(
         targetValue = tintColor,
-        animationSpec = tween(durationMillis = 240, easing = com.euthopiar.ui.theme.AppleDecelCurve),
+        animationSpec = if (reduceMotion) snap() else tween(durationMillis = com.euthopiar.ui.theme.Motion.DurationEnter, easing = com.euthopiar.ui.theme.AppleDecelCurve),
         label = "posterTint_$itemId"
     )
 
@@ -363,7 +364,7 @@ private fun TopTenRankCardPosterTinted(
                 }
                 .clip(ShapeS)
                 .background(SurfaceLow)
-                .border(0.5.dp, Color.White.copy(alpha = 0.03f), ShapeS)
+                .border(Dimens.HairlineWidth, com.euthopiar.ui.theme.EuthopiarColors.HairlineDividerSubtle, ShapeS)
         ) {
             AppAsyncImage(
                 model = item.posterUrl ?: item.backdropUrl,
@@ -378,7 +379,7 @@ private fun TopTenRankCardPosterTinted(
                 releaseDate = item.releaseDate,
                 modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .padding(9.dp)
+                    .padding(Dimens.spacing8)
             )
         }
     }
@@ -462,19 +463,23 @@ private fun TopTenRankCardGlassTab(
                 }
         )
 
-        // LAYER 2: GLASS TAB + RANK NUMBER (84dp/108dp width, 14dp radius, white 10% fill, 1dp 25% -> 8% border, 72sp bold 92% white)
+        val isAmoled = com.euthopiar.ui.theme.LocalAmoledMode.current
+        // LAYER 2: GLASS TAB + RANK NUMBER
         Box(
             modifier = Modifier
                 .align(Alignment.CenterStart)
                 .width(glassTabWidth)
                 .fillMaxHeight()
                 .zIndex(1f)
-                .clip(RoundedCornerShape(14.dp))
-                .background(Color.White.copy(alpha = 0.10f))
+                .clip(com.euthopiar.ui.theme.ShapeCard)
+                .background(
+                    if (isAmoled) com.euthopiar.ui.theme.EuthopiarColors.SurfaceSubtle
+                    else com.euthopiar.ui.theme.EuthopiarColors.SurfaceElevated
+                )
                 .border(
-                    width = 1.dp,
+                    width = Dimens.HairlineWidth,
                     brush = glassBorderBrush,
-                    shape = RoundedCornerShape(14.dp)
+                    shape = com.euthopiar.ui.theme.ShapeCard
                 ),
             contentAlignment = Alignment.Center
         ) {
@@ -511,7 +516,7 @@ private fun TopTenRankCardGlassTab(
                 }
                 .clip(ShapeS)
                 .background(SurfaceLow)
-                .border(0.5.dp, Color.White.copy(alpha = 0.03f), ShapeS)
+                .border(Dimens.HairlineWidth, com.euthopiar.ui.theme.EuthopiarColors.HairlineDividerSubtle, ShapeS)
         ) {
             AppAsyncImage(
                 model = item.posterUrl ?: item.backdropUrl,
@@ -526,7 +531,7 @@ private fun TopTenRankCardGlassTab(
                 releaseDate = item.releaseDate,
                 modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .padding(9.dp)
+                    .padding(Dimens.spacing8)
             )
         }
     }

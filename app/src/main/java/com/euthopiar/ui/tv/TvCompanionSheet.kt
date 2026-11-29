@@ -1,13 +1,14 @@
 package com.euthopiar.ui.tv
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.snap
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -24,7 +25,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -43,22 +43,16 @@ import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.KeyboardArrowLeft
 import androidx.compose.material.icons.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.KeyboardArrowUp
-import androidx.compose.material.icons.outlined.Pause
-import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Replay10
 import androidx.compose.material.icons.outlined.SkipNext
 import androidx.compose.material.icons.outlined.SkipPrevious
 import androidx.compose.material.icons.outlined.Stop
 import androidx.compose.material.icons.outlined.Tv
-import androidx.compose.material.icons.outlined.VolumeDown
-import androidx.compose.material.icons.outlined.VolumeOff
-import androidx.compose.material.icons.outlined.VolumeUp
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -73,6 +67,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
@@ -92,13 +88,26 @@ import com.euthopiar.data.tv.TvHandoffPayload
 import com.euthopiar.data.tv.TvRemoteCommand
 import com.euthopiar.ui.components.AppBottomSheet
 import com.euthopiar.ui.components.LocalSnackbarController
+import com.euthopiar.ui.icons.LucideIcons
 import com.euthopiar.ui.player.formatTimecode
-import com.euthopiar.ui.settings.components.SettingsTokens
-import com.euthopiar.ui.settings.plugins.pluginsPressable
+import com.euthopiar.data.preferences.GlassStyle
 import com.euthopiar.ui.theme.AppFontFamily
+import com.euthopiar.ui.theme.AppGlassTypography
+import com.euthopiar.ui.theme.Dimens
+import com.euthopiar.ui.theme.EuthopiarColors
 import com.euthopiar.ui.theme.EuthopiarGlassTokens
+import com.euthopiar.ui.theme.EuthopiarMotionTokens
 import com.euthopiar.ui.theme.LocalAmoledMode
+import com.euthopiar.ui.theme.LocalGlassStyle
 import com.euthopiar.ui.theme.LocalReduceMotion
+import com.euthopiar.ui.theme.Motion
+import com.euthopiar.ui.theme.ShapeFull
+import com.euthopiar.ui.theme.ShapeM
+import com.euthopiar.ui.theme.ShapeS
+import com.euthopiar.ui.theme.appleFrostedEdgeIllumination
+import com.euthopiar.ui.theme.liquidGlassButtonEdgeOverlay
+import com.euthopiar.ui.theme.pressable
+import com.euthopiar.ui.theme.tabularNumbers
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -116,8 +125,8 @@ fun TvCompanionSheet(
                 .fillMaxWidth()
                 .imePadding()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 24.dp)
-                .padding(bottom = 32.dp)
+                .padding(horizontal = Dimens.spacing24)
+                .padding(bottom = Dimens.spacing32)
         ) {
             TvCompanionPanel(
                 pendingHandoff = pendingHandoff,
@@ -139,7 +148,6 @@ fun TvCompanionPanel(
 ) {
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
-    val isAmoled = LocalAmoledMode.current
     val reduceMotion = LocalReduceMotion.current
     val coroutineScope = rememberCoroutineScope()
 
@@ -158,7 +166,8 @@ fun TvCompanionPanel(
     var actionFeedback by remember { mutableStateOf<String?>(null) }
     var isActionError by remember { mutableStateOf(false) }
     var isSendingHandoff by remember { mutableStateOf(false) }
-    var isPushingConfig by remember { mutableStateOf(false) }
+    var isPushingAddons by remember { mutableStateOf(false) }
+    var isPushingDebrid by remember { mutableStateOf(false) }
 
     LaunchedEffect(savedTv) {
         if (hostInput.isBlank() && savedTv != null) {
@@ -172,943 +181,982 @@ fun TvCompanionPanel(
         }
     }
 
-    val panelBg = if (isAmoled) Color(0xFF07080B).copy(alpha = 0.94f) else Color(0xFF10131A).copy(alpha = 0.80f)
-    val panelShape = RoundedCornerShape(SettingsTokens.RadiusPopover)
+    val isConnected = connectionState == TvConnectionState.CONNECTED && connectedTv != null
 
     Column(
         modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        verticalArrangement = Arrangement.spacedBy(Dimens.spacing16)
     ) {
-        if (connectionState != TvConnectionState.CONNECTED || connectedTv == null) {
-            // Header row + mDNS refresh
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Text(
-                        text = "Euthopiar TV",
-                        style = EuthopiarGlassTokens.HeaderTitle
-                    )
-                    Text(
-                        text = "Pair on the same Wi-Fi network for instant handoff and remote control",
-                        style = EuthopiarGlassTokens.HeaderSubtitle
-                    )
+        AnimatedContent(
+            targetState = isConnected,
+            transitionSpec = {
+                if (reduceMotion) {
+                    EnterTransition.None.togetherWith(ExitTransition.None)
+                } else {
+                    fadeIn(tween(Motion.DurationEnter, easing = Motion.EaseOutQuint))
+                        .togetherWith(fadeOut(tween(Motion.DurationExit, easing = Motion.EaseOutQuint)))
                 }
-
-                Box(
-                    modifier = Modifier
-                        .size(48.dp)
-                        .pluginsPressable(
-                            enabled = !isDiscovering,
-                            scaleDown = 0.95f,
-                            onClick = { tvManager.refreshDiscovery() }
-                        ),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(38.dp)
-                            .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.08f))
-                            .border(SettingsTokens.HairlineWidth, SettingsTokens.HairlineBorder, CircleShape),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        if (isDiscovering) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(16.dp),
-                                color = Color.White,
-                                strokeWidth = 1.8.dp
-                            )
-                        } else {
-                            Icon(
-                                imageVector = Icons.Outlined.Refresh,
-                                contentDescription = "Scan for Euthopiar TV",
-                                tint = Color.White,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                    }
-                }
-            }
-
-            if (savedTv != null) {
-                val saved = savedTv!!
+            },
+            label = "tvCompanionState"
+        ) { connected ->
+            if (!connected) {
                 Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(panelShape)
-                        .background(panelBg, panelShape)
-                        .border(SettingsTokens.HairlineWidth, SettingsTokens.HairlineBorder, panelShape)
-                        .padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(Dimens.spacing16)
                 ) {
+                    // Header row + mDNS refresh (guarded with weight(1f))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Tv,
-                            contentDescription = null,
-                            tint = Color.White,
-                            modifier = Modifier.size(22.dp)
-                        )
-                        Column(modifier = Modifier.weight(1f)) {
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(end = Dimens.spacing12),
+                            verticalArrangement = Arrangement.spacedBy(Dimens.spacing4)
+                        ) {
                             Text(
-                                text = saved.name,
-                                style = TextStyle(
-                                    fontFamily = AppFontFamily,
-                                    fontWeight = FontWeight.SemiBold,
-                                    fontSize = 15.sp,
-                                    color = EuthopiarGlassTokens.TextWhite96
-                                ),
+                                text = "Euthopiar TV",
+                                style = AppGlassTypography.sheetTitle,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = "${saved.host}:${saved.port}",
-                                style = TextStyle(
-                                    fontFamily = FontFamily.Monospace,
-                                    fontSize = 12.sp,
-                                    fontFeatureSettings = "tnum",
-                                    color = EuthopiarGlassTokens.TextWhite54
-                                )
+                                text = "Pair on the same Wi-Fi network",
+                                style = AppGlassTypography.sheetSubtitle,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
                             )
+                        }
+
+                        Box(
+                            modifier = Modifier
+                                .size(Dimens.minTouchTarget)
+                                .pressable(
+                                    enabled = !isDiscovering,
+                                    scaleDown = EuthopiarMotionTokens.PressScaleCompact,
+                                    role = Role.Button,
+                                    onClickLabel = "Scan for Euthopiar TV",
+                                    onClick = { tvManager.refreshDiscovery() }
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(Dimens.spacing40)
+                                    .clip(CircleShape)
+                                    .background(EuthopiarColors.SurfaceSubtle)
+                                    .border(EuthopiarGlassTokens.HairlineWidth, EuthopiarGlassTokens.HairlineBorder, CircleShape),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (isDiscovering) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(Dimens.iconS),
+                                        color = Color.White,
+                                        strokeWidth = 1.8.dp
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Refresh,
+                                        contentDescription = "Scan for Euthopiar TV",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(Dimens.iconM)
+                                    )
+                                }
+                            }
                         }
                     }
 
-                    Row(
+                    if (savedTv != null) {
+                        val saved = savedTv!!
+                        HorizontalDivider(
+                            thickness = EuthopiarGlassTokens.HairlineWidth,
+                            color = EuthopiarGlassTokens.HairlineDivider
+                        )
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(Dimens.spacing12)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(Dimens.spacing12)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Tv,
+                                    contentDescription = null,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(Dimens.iconL)
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = saved.name,
+                                        style = TextStyle(
+                                            fontFamily = AppFontFamily,
+                                            fontWeight = FontWeight.SemiBold,
+                                            fontSize = 15.sp,
+                                            color = EuthopiarColors.TextWhite96
+                                        ),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = "${saved.host}:${saved.port}",
+                                        style = TextStyle(
+                                            fontFamily = FontFamily.Monospace,
+                                            fontSize = 12.sp,
+                                            color = EuthopiarColors.TextWhite54
+                                        ).tabularNumbers(),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(Dimens.spacing12)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .defaultMinSize(minHeight = Dimens.minTouchTarget)
+                                        .pressable(
+                                            enabled = connectionState != TvConnectionState.CONNECTING,
+                                            scaleDown = EuthopiarMotionTokens.PressScaleLarge,
+                                            role = Role.Button,
+                                            onClick = {
+                                                coroutineScope.launch {
+                                                    actionFeedback = null
+                                                    val res = tvManager.reconnectSavedTv()
+                                                    if (res.isSuccess && pendingHandoff != null) {
+                                                        val handoffRes = tvManager.playOnTv(pendingHandoff)
+                                                        handoffRes.fold(
+                                                            onSuccess = {
+                                                                isActionError = false
+                                                                actionFeedback = "Playing \"${pendingHandoff.title}\" on ${saved.name}"
+                                                                onShowMessage?.invoke(actionFeedback!!)
+                                                                onHandoffSent?.invoke()
+                                                            },
+                                                            onFailure = { err ->
+                                                                isActionError = true
+                                                                actionFeedback = err.message
+                                                            }
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        )
+                                        .clip(CircleShape)
+                                        .background(Color.White, CircleShape)
+                                        .padding(horizontal = Dimens.spacing16, vertical = Dimens.spacing12),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    if (connectionState == TvConnectionState.CONNECTING) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(Dimens.iconS),
+                                            color = EuthopiarColors.TextDark,
+                                            strokeWidth = 2.dp
+                                        )
+                                    } else {
+                                        Text(
+                                            text = if (pendingHandoff != null) "Reconnect & Play" else "Reconnect",
+                                            style = AppGlassTypography.primaryButton,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+
+                                Box(
+                                    modifier = Modifier
+                                        .defaultMinSize(minWidth = Dimens.minTouchTarget, minHeight = Dimens.minTouchTarget)
+                                        .pressable(
+                                            scaleDown = EuthopiarMotionTokens.PressScaleLarge,
+                                            role = Role.Button,
+                                            onClick = { tvManager.disconnect(forgetSaved = true) }
+                                        )
+                                        .clip(CircleShape)
+                                        .background(EuthopiarColors.SurfaceSubtle, CircleShape)
+                                        .border(EuthopiarGlassTokens.HairlineWidth, EuthopiarGlassTokens.HairlineBorder, CircleShape)
+                                        .padding(horizontal = Dimens.spacing20, vertical = Dimens.spacing12),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = "Forget",
+                                        style = AppGlassTypography.secondaryButton,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    HorizontalDivider(
+                        thickness = EuthopiarGlassTokens.HairlineWidth,
+                        color = EuthopiarGlassTokens.HairlineDivider
+                    )
+
+                    // Discovered Euthopiar TVs on LAN
+                    Column(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        verticalArrangement = Arrangement.spacedBy(Dimens.spacing8)
                     ) {
+                        Text(
+                            text = "Nearby TVs on Wi-Fi",
+                            style = AppGlassTypography.sectionTitle.copy(fontSize = 14.sp)
+                        )
+
+                        if (discoveredTvs.isEmpty()) {
+                            Text(
+                                text = if (isDiscovering) {
+                                    "Scanning Wi-Fi for Euthopiar TV…"
+                                } else {
+                                    "No TV detected automatically. Enter the IP address and 6-digit PIN shown on your TV."
+                                },
+                                style = AppGlassTypography.caption
+                            )
+                        } else {
+                            discoveredTvs.forEachIndexed { idx, tv ->
+                                if (idx > 0) {
+                                    HorizontalDivider(
+                                        thickness = EuthopiarGlassTokens.HairlineWidth,
+                                        color = EuthopiarGlassTokens.HairlineDivider
+                                    )
+                                }
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .defaultMinSize(minHeight = Dimens.minTouchTarget)
+                                        .pressable(
+                                            scaleDown = 0.98f,
+                                            role = Role.Button,
+                                            onClick = {
+                                                hostInput = "${tv.host}:${tv.port}"
+                                                try { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) } catch (_: Exception) {}
+                                            }
+                                        )
+                                        .padding(vertical = Dimens.spacing8),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(Dimens.spacing12)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Tv,
+                                        contentDescription = null,
+                                        tint = Color.White,
+                                        modifier = Modifier.size(Dimens.iconM)
+                                    )
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = tv.name,
+                                            style = TextStyle(
+                                                fontFamily = AppFontFamily,
+                                                fontWeight = FontWeight.Medium,
+                                                fontSize = 14.sp,
+                                                color = EuthopiarColors.TextWhite96
+                                            ),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = "${tv.host}:${tv.port}",
+                                            style = TextStyle(
+                                                fontFamily = FontFamily.Monospace,
+                                                fontSize = 12.sp,
+                                                color = EuthopiarColors.TextWhite54
+                                            ).tabularNumbers(),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    Text(
+                                        text = if (hostInput == "${tv.host}:${tv.port}") "Selected" else "Select",
+                                        style = TextStyle(
+                                            fontFamily = AppFontFamily,
+                                            fontWeight = FontWeight.SemiBold,
+                                            fontSize = 12.5.sp,
+                                            color = Color.White
+                                        ),
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    HorizontalDivider(
+                        thickness = EuthopiarGlassTokens.HairlineWidth,
+                        color = EuthopiarGlassTokens.HairlineDivider
+                    )
+
+                    // Manual IP & PIN pairing section
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(Dimens.spacing12)
+                    ) {
+                        Text(
+                            text = "Pair with TV PIN",
+                            style = AppGlassTypography.sectionTitle.copy(fontSize = 14.sp)
+                        )
+
+                        TvCompanionInputField(
+                            value = hostInput,
+                            onValueChange = { hostInput = it },
+                            placeholder = "TV IP address (e.g. 192.168.1.42:47831)",
+                            keyboardType = KeyboardType.Uri
+                        )
+
+                        TvCompanionInputField(
+                            value = pinInput,
+                            onValueChange = { next -> pinInput = next.filter { !it.isWhitespace() }.take(8) },
+                            placeholder = "6-digit pairing PIN from TV",
+                            keyboardType = KeyboardType.Number,
+                            useMonospace = true
+                        )
+
+                        val canPair = hostInput.isNotBlank() && pinInput.isNotBlank() && connectionState != TvConnectionState.CONNECTING
                         Box(
                             modifier = Modifier
-                                .weight(1f)
-                                .defaultMinSize(minHeight = 48.dp)
-                                .clip(CircleShape)
-                                .background(Color.White, CircleShape)
-                                .pluginsPressable(
-                                    enabled = connectionState != TvConnectionState.CONNECTING,
-                                    scaleDown = 0.97f,
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = Dimens.buttonHeight)
+                                .pressable(
+                                    enabled = canPair,
+                                    scaleDown = EuthopiarMotionTokens.PressScaleLarge,
+                                    role = Role.Button,
                                     onClick = {
                                         coroutineScope.launch {
                                             actionFeedback = null
-                                            val res = tvManager.reconnectSavedTv()
-                                            if (res.isSuccess && pendingHandoff != null) {
-                                                val handoffRes = tvManager.playOnTv(pendingHandoff)
-                                                handoffRes.fold(
-                                                    onSuccess = {
-                                                        isActionError = false
-                                                        actionFeedback = "Playing \"${pendingHandoff.title}\" on ${saved.name}"
+                                            val pairRes = tvManager.pairWithTv(hostInput, pinInput)
+                                            pairRes.fold(
+                                                onSuccess = { tv ->
+                                                    pinInput = ""
+                                                    isActionError = false
+                                                    try { haptic.performHapticFeedback(HapticFeedbackType.LongPress) } catch (_: Exception) {}
+                                                    if (pendingHandoff != null) {
+                                                        val playRes = tvManager.playOnTv(pendingHandoff)
+                                                        playRes.fold(
+                                                            onSuccess = {
+                                                                isActionError = false
+                                                                actionFeedback = "Paired and playing on ${tv.name}"
+                                                                onShowMessage?.invoke(actionFeedback!!)
+                                                                onHandoffSent?.invoke()
+                                                            },
+                                                            onFailure = { err ->
+                                                                isActionError = true
+                                                                actionFeedback = err.message
+                                                            }
+                                                        )
+                                                    } else {
+                                                        actionFeedback = "Paired with ${tv.name}"
                                                         onShowMessage?.invoke(actionFeedback!!)
-                                                        onHandoffSent?.invoke()
-                                                    },
-                                                    onFailure = { err ->
-                                                        isActionError = true
-                                                        actionFeedback = err.message
                                                     }
-                                                )
-                                            }
+                                                },
+                                                onFailure = { err ->
+                                                    isActionError = true
+                                                    actionFeedback = err.message ?: "Pairing failed"
+                                                }
+                                            )
                                         }
                                     }
                                 )
-                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                                .clip(CircleShape)
+                                .background(if (canPair) Color.White else EuthopiarColors.SurfaceSelected, CircleShape)
+                                .padding(horizontal = Dimens.spacing16, vertical = Dimens.spacing12),
                             contentAlignment = Alignment.Center
                         ) {
                             if (connectionState == TvConnectionState.CONNECTING) {
                                 CircularProgressIndicator(
-                                    modifier = Modifier.size(16.dp),
-                                    color = SettingsTokens.TextDark,
+                                    modifier = Modifier.size(Dimens.iconS),
+                                    color = EuthopiarColors.TextDark,
                                     strokeWidth = 2.dp
                                 )
                             } else {
                                 Text(
-                                    text = if (pendingHandoff != null) "Reconnect & Play" else "Reconnect",
-                                    style = EuthopiarGlassTokens.PrimaryButtonText,
-                                    maxLines = 1
-                                )
-                            }
-                        }
-
-                        Box(
-                            modifier = Modifier
-                                .defaultMinSize(minHeight = 48.dp)
-                                .clip(CircleShape)
-                                .background(Color.White.copy(alpha = 0.07f), CircleShape)
-                                .border(SettingsTokens.HairlineWidth, SettingsTokens.HairlineBorder, CircleShape)
-                                .pluginsPressable(
-                                    scaleDown = 0.97f,
-                                    onClick = { tvManager.disconnect(forgetSaved = true) }
-                                )
-                                .padding(horizontal = 18.dp, vertical = 12.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = "Forget",
-                                style = EuthopiarGlassTokens.SecondaryButtonText
-                            )
-                        }
-                    }
-                }
-            }
-
-            // Discovered Euthopiar TVs on LAN
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(panelShape)
-                    .background(panelBg, panelShape)
-                    .border(SettingsTokens.HairlineWidth, SettingsTokens.HairlineBorder, panelShape)
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Text(
-                    text = "Nearby TVs on Wi-Fi",
-                    style = TextStyle(
-                        fontFamily = AppFontFamily,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 14.sp,
-                        color = EuthopiarGlassTokens.TextWhite96
-                    )
-                )
-
-                if (discoveredTvs.isEmpty()) {
-                    Text(
-                        text = if (isDiscovering) {
-                            "Scanning Wi-Fi for Euthopiar TV…"
-                        } else {
-                            "No TV detected automatically. Enter the IP address and 6-digit PIN shown on your TV."
-                        },
-                        style = TextStyle(
-                            fontFamily = AppFontFamily,
-                            fontSize = 12.5.sp,
-                            lineHeight = 18.sp,
-                            color = EuthopiarGlassTokens.TextWhite54
-                        )
-                    )
-                } else {
-                    discoveredTvs.forEachIndexed { idx, tv ->
-                        if (idx > 0) {
-                            HorizontalDivider(
-                                thickness = SettingsTokens.HairlineWidth,
-                                color = SettingsTokens.HairlineDivider
-                            )
-                        }
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .defaultMinSize(minHeight = 48.dp)
-                                .pluginsPressable(
-                                    scaleDown = 0.98f,
-                                    onClick = {
-                                        hostInput = "${tv.host}:${tv.port}"
-                                        try { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) } catch (_: Exception) {}
-                                    }
-                                )
-                                .padding(vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Tv,
-                                contentDescription = null,
-                                tint = Color.White,
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = tv.name,
-                                    style = TextStyle(
-                                        fontFamily = AppFontFamily,
-                                        fontWeight = FontWeight.Medium,
-                                        fontSize = 14.sp,
-                                        color = EuthopiarGlassTokens.TextWhite96
+                                    text = if (pendingHandoff != null) "Pair & Play on TV" else "Pair TV",
+                                    style = AppGlassTypography.primaryButton.copy(
+                                        color = if (canPair) EuthopiarColors.TextDark else EuthopiarColors.TextWhite42
                                     ),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
-                                Text(
-                                    text = "${tv.host}:${tv.port}",
-                                    style = TextStyle(
-                                        fontFamily = FontFamily.Monospace,
-                                        fontSize = 12.sp,
-                                        fontFeatureSettings = "tnum",
-                                        color = EuthopiarGlassTokens.TextWhite54
-                                    )
-                                )
                             }
-                            Text(
-                                text = if (hostInput == "${tv.host}:${tv.port}") "Selected" else "Select",
-                                style = TextStyle(
-                                    fontFamily = AppFontFamily,
-                                    fontWeight = FontWeight.SemiBold,
-                                    fontSize = 12.5.sp,
-                                    color = Color.White
-                                )
-                            )
                         }
                     }
                 }
-            }
+            } else {
+                val tv = connectedTv!!
 
-            // Manual IP & PIN pairing card
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(panelShape)
-                    .background(panelBg, panelShape)
-                    .border(SettingsTokens.HairlineWidth, SettingsTokens.HairlineBorder, panelShape)
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Text(
-                    text = "Pair with TV PIN",
-                    style = TextStyle(
-                        fontFamily = AppFontFamily,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 14.sp,
-                        color = EuthopiarGlassTokens.TextWhite96
-                    )
-                )
-
-                TvCompanionInputField(
-                    value = hostInput,
-                    onValueChange = { hostInput = it },
-                    placeholder = "TV IP address (e.g. 192.168.1.42:47831)",
-                    keyboardType = KeyboardType.Uri
-                )
-
-                TvCompanionInputField(
-                    value = pinInput,
-                    onValueChange = { next -> pinInput = next.filter { !it.isWhitespace() }.take(8) },
-                    placeholder = "6-digit pairing PIN from TV",
-                    keyboardType = KeyboardType.Number,
-                    useMonospace = true
-                )
-
-                val canPair = hostInput.isNotBlank() && pinInput.isNotBlank() && connectionState != TvConnectionState.CONNECTING
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .defaultMinSize(minHeight = 48.dp)
-                        .clip(CircleShape)
-                        .background(if (canPair) Color.White else Color.White.copy(alpha = 0.14f), CircleShape)
-                        .pluginsPressable(
-                            enabled = canPair,
-                            scaleDown = 0.97f,
-                            role = Role.Button,
-                            onClick = {
-                                coroutineScope.launch {
-                                    actionFeedback = null
-                                    val pairRes = tvManager.pairWithTv(hostInput, pinInput)
-                                    pairRes.fold(
-                                        onSuccess = { tv ->
-                                            pinInput = ""
-                                            isActionError = false
-                                            try { haptic.performHapticFeedback(HapticFeedbackType.LongPress) } catch (_: Exception) {}
-                                            if (pendingHandoff != null) {
-                                                val playRes = tvManager.playOnTv(pendingHandoff)
-                                                playRes.fold(
-                                                    onSuccess = {
-                                                        isActionError = false
-                                                        actionFeedback = "Paired and playing on ${tv.name}"
-                                                        onShowMessage?.invoke(actionFeedback!!)
-                                                        onHandoffSent?.invoke()
-                                                    },
-                                                    onFailure = { err ->
-                                                        isActionError = true
-                                                        actionFeedback = err.message
-                                                    }
-                                                )
-                                            } else {
-                                                actionFeedback = "Paired with ${tv.name}"
-                                                onShowMessage?.invoke(actionFeedback!!)
-                                            }
-                                        },
-                                        onFailure = { err ->
-                                            isActionError = true
-                                            actionFeedback = err.message ?: "Pairing failed"
-                                        }
-                                    )
-                                }
-                            }
-                        )
-                        .padding(horizontal = 18.dp, vertical = 12.dp),
-                    contentAlignment = Alignment.Center
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(Dimens.spacing16)
                 ) {
-                    if (connectionState == TvConnectionState.CONNECTING) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(16.dp),
-                            color = SettingsTokens.TextDark,
-                            strokeWidth = 2.dp
+                    // Connected TV Status Header
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(Dimens.spacing12)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(Dimens.spacing8)
+                                .clip(CircleShape)
+                                .background(EuthopiarColors.Success)
                         )
-                    } else {
-                        Text(
-                            text = if (pendingHandoff != null) "Pair & Play on TV" else "Pair TV",
-                            style = TextStyle(
-                                fontFamily = AppFontFamily,
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 14.5.sp,
-                                color = if (canPair) SettingsTokens.TextDark else EuthopiarGlassTokens.TextWhite42
-                            )
-                        )
-                    }
-                }
-            }
-        } else {
-            val tv = connectedTv!!
-
-            // Connected TV Status Header
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(panelShape)
-                    .background(panelBg, panelShape)
-                    .border(SettingsTokens.HairlineWidth, Color.White.copy(alpha = 0.22f), panelShape)
-                    .padding(16.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(8.dp)
-                        .clip(CircleShape)
-                        .background(Color(0xFF34D399))
-                )
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = tv.name,
-                        style = TextStyle(
-                            fontFamily = AppFontFamily,
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 15.5.sp,
-                            color = EuthopiarGlassTokens.TextWhite96
-                        ),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = "${tv.host}:${tv.port} · Connected",
-                        style = TextStyle(
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 12.sp,
-                            fontFeatureSettings = "tnum",
-                            color = EuthopiarGlassTokens.TextWhite54
-                        )
-                    )
-                }
-                Box(
-                    modifier = Modifier
-                        .defaultMinSize(minHeight = 40.dp)
-                        .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.08f), CircleShape)
-                        .border(SettingsTokens.HairlineWidth, SettingsTokens.HairlineBorder, CircleShape)
-                        .pluginsPressable(
-                            scaleDown = 0.96f,
-                            onClick = { tvManager.disconnect(forgetSaved = false) }
-                        )
-                        .padding(horizontal = 14.dp, vertical = 9.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = "Disconnect",
-                        style = TextStyle(
-                            fontFamily = AppFontFamily,
-                            fontWeight = FontWeight.Medium,
-                            fontSize = 12.5.sp,
-                            color = SettingsTokens.TextWhite88
-                        )
-                    )
-                }
-            }
-
-            // Prominent Handoff CTA when launched from Details or Player
-            if (pendingHandoff != null) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .defaultMinSize(minHeight = 48.dp)
-                        .clip(CircleShape)
-                        .background(Color.White, CircleShape)
-                        .pluginsPressable(
-                            enabled = !isSendingHandoff,
-                            scaleDown = 0.97f,
-                            role = Role.Button,
-                            onClick = {
-                                coroutineScope.launch {
-                                    isSendingHandoff = true
-                                    actionFeedback = null
-                                    val res = tvManager.playOnTv(pendingHandoff)
-                                    isSendingHandoff = false
-                                    res.fold(
-                                        onSuccess = {
-                                            isActionError = false
-                                            try { haptic.performHapticFeedback(HapticFeedbackType.LongPress) } catch (_: Exception) {}
-                                            actionFeedback = "Sent \"${pendingHandoff.title}\" to ${tv.name}"
-                                            onShowMessage?.invoke(actionFeedback!!)
-                                            onHandoffSent?.invoke()
-                                        },
-                                        onFailure = { err ->
-                                            isActionError = true
-                                            actionFeedback = err.message ?: "Unable to start playback on TV"
-                                        }
-                                    )
-                                }
-                            }
-                        )
-                        .padding(horizontal = 18.dp, vertical = 13.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    if (isSendingHandoff) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(17.dp),
-                            color = SettingsTokens.TextDark,
-                            strokeWidth = 2.dp
-                        )
-                    } else {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.CastConnected,
-                                contentDescription = null,
-                                tint = SettingsTokens.TextDark,
-                                modifier = Modifier.size(18.dp)
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = tv.name,
+                                style = TextStyle(
+                                    fontFamily = AppFontFamily,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 16.sp,
+                                    color = EuthopiarColors.TextWhite96
+                                ),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = "Play \"${pendingHandoff.title}\" on TV",
-                                style = EuthopiarGlassTokens.PrimaryButtonText,
+                                text = "${tv.host}:${tv.port} · Connected",
+                                style = TextStyle(
+                                    fontFamily = FontFamily.Monospace,
+                                    fontSize = 12.sp,
+                                    color = EuthopiarColors.TextWhite54
+                                ).tabularNumbers(),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
+                        Box(
+                            modifier = Modifier
+                                .defaultMinSize(minWidth = Dimens.minTouchTarget, minHeight = Dimens.minTouchTarget)
+                                .pressable(
+                                    scaleDown = EuthopiarMotionTokens.PressScaleLarge,
+                                    role = Role.Button,
+                                    onClick = { tvManager.disconnect(forgetSaved = false) }
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(EuthopiarColors.SurfaceSubtle, CircleShape)
+                                    .border(EuthopiarGlassTokens.HairlineWidth, EuthopiarGlassTokens.HairlineBorder, CircleShape)
+                                    .padding(horizontal = Dimens.spacing16, vertical = Dimens.spacing8),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "Disconnect",
+                                    style = TextStyle(
+                                        fontFamily = AppFontFamily,
+                                        fontWeight = FontWeight.Medium,
+                                        fontSize = 12.5.sp,
+                                        color = EuthopiarColors.TextWhite88
+                                    ),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
                     }
-                }
-            }
 
-            // Now Playing & Playback Transport Remote
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(panelShape)
-                    .background(panelBg, panelShape)
-                    .border(SettingsTokens.HairlineWidth, SettingsTokens.HairlineBorder, panelShape)
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
-            ) {
-                val activeTitle = nowPlaying?.title?.takeIf { it.isNotBlank() }
-                if (activeTitle != null) {
-                    val np = nowPlaying!!
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    // Prominent Handoff CTA when launched from Details or Player
+                    if (pendingHandoff != null) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = Dimens.buttonHeight)
+                                .pressable(
+                                    enabled = !isSendingHandoff,
+                                    scaleDown = EuthopiarMotionTokens.PressScaleLarge,
+                                    role = Role.Button,
+                                    onClick = {
+                                        coroutineScope.launch {
+                                            isSendingHandoff = true
+                                            actionFeedback = null
+                                            val res = tvManager.playOnTv(pendingHandoff)
+                                            isSendingHandoff = false
+                                            res.fold(
+                                                onSuccess = {
+                                                    isActionError = false
+                                                    try { haptic.performHapticFeedback(HapticFeedbackType.LongPress) } catch (_: Exception) {}
+                                                    actionFeedback = "Sent \"${pendingHandoff.title}\" to ${tv.name}"
+                                                    onShowMessage?.invoke(actionFeedback!!)
+                                                    onHandoffSent?.invoke()
+                                                },
+                                                onFailure = { err ->
+                                                    isActionError = true
+                                                    actionFeedback = err.message ?: "Unable to start playback on TV"
+                                                }
+                                            )
+                                        }
+                                    }
+                                )
+                                .clip(CircleShape)
+                                .background(Color.White, CircleShape)
+                                .padding(horizontal = Dimens.spacing16, vertical = Dimens.spacing12),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (isSendingHandoff) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(Dimens.iconS),
+                                    color = EuthopiarColors.TextDark,
+                                    strokeWidth = 2.dp
+                                )
+                            } else {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(Dimens.spacing8)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.CastConnected,
+                                        contentDescription = null,
+                                        tint = EuthopiarColors.TextDark,
+                                        modifier = Modifier.size(Dimens.iconM)
+                                    )
+                                    Text(
+                                        text = "Play \"${pendingHandoff.title}\" on TV",
+                                        style = AppGlassTypography.primaryButton,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    HorizontalDivider(
+                        thickness = EuthopiarGlassTokens.HairlineWidth,
+                        color = EuthopiarGlassTokens.HairlineDivider
+                    )
+
+                    // Now Playing & Playback Transport Remote
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(Dimens.spacing16)
+                    ) {
+                        val activeTitle = nowPlaying?.title?.takeIf { it.isNotBlank() }
+                        if (activeTitle != null) {
+                            val np = nowPlaying!!
+                            Column(verticalArrangement = Arrangement.spacedBy(Dimens.spacing8)) {
+                                Text(
+                                    text = activeTitle,
+                                    style = TextStyle(
+                                        fontFamily = AppFontFamily,
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 15.sp,
+                                        color = EuthopiarColors.TextWhite96
+                                    ),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                if (np.seasonNumber != null && np.episodeNumber != null) {
+                                    val epLabel = np.episodeTitle?.takeIf { it.isNotBlank() }
+                                    Text(
+                                        text = buildString {
+                                            append("S${np.seasonNumber}:E${np.episodeNumber}")
+                                            if (epLabel != null) append(" · $epLabel")
+                                        },
+                                        style = AppGlassTypography.caption.tabularNumbers(),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                if (np.durationMs > 0L) {
+                                    val fraction = (np.positionMs.toFloat() / np.durationMs.toFloat()).coerceIn(0f, 1f)
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(Dimens.spacing4)
+                                            .clip(CircleShape)
+                                            .background(Color.White.copy(alpha = 0.14f))
+                                    ) {
+                                        if (fraction > 0f) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .height(Dimens.spacing4)
+                                                    .graphicsLayer {
+                                                        scaleX = fraction
+                                                        transformOrigin = TransformOrigin(0f, 0.5f)
+                                                    }
+                                                    .clip(CircleShape)
+                                                    .background(Color.White)
+                                            )
+                                        }
+                                    }
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Text(
+                                            text = formatTimecode(np.positionMs),
+                                            style = AppGlassTypography.caption.copy(fontSize = 11.5.sp).tabularNumbers()
+                                        )
+                                        Text(
+                                            text = formatTimecode(np.durationMs),
+                                            style = AppGlassTypography.caption.copy(fontSize = 11.5.sp).tabularNumbers()
+                                        )
+                                    }
+                                }
+                            }
+                        } else {
+                            Text(
+                                text = "Nothing actively playing on TV",
+                                style = AppGlassTypography.caption.copy(fontSize = 13.sp)
+                            )
+                        }
+
+                        // Primary transport row (-10s / Play-Pause / +10s)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceEvenly,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            RemoteIconPill(
+                                icon = Icons.Outlined.Replay10,
+                                contentDescription = "Rewind 10 seconds",
+                                onClick = { tvManager.sendCommandAsync(TvRemoteCommand("seek_relative", valueMs = -10_000L)) }
+                            )
+
+                            val isTvPlaying = nowPlaying?.isPlaying == true
+                            Box(
+                                modifier = Modifier
+                                    .size(Dimens.spacing56)
+                                    .pressable(
+                                        scaleDown = EuthopiarMotionTokens.PressScaleCompact,
+                                        role = Role.Button,
+                                        onClickLabel = if (isTvPlaying) "Pause TV" else "Play TV",
+                                        onClick = {
+                                            tvManager.sendCommandAsync(
+                                                TvRemoteCommand(if (isTvPlaying) "pause" else "play")
+                                            )
+                                        }
+                                    )
+                                    .clip(CircleShape)
+                                    .background(Color.White, CircleShape),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = if (isTvPlaying) LucideIcons.Pause else LucideIcons.Play,
+                                    contentDescription = if (isTvPlaying) "Pause TV" else "Play TV",
+                                    tint = EuthopiarColors.TextDark,
+                                    modifier = Modifier.size(Dimens.iconL)
+                                )
+                            }
+
+                            RemoteIconPill(
+                                icon = Icons.Outlined.Forward10,
+                                contentDescription = "Forward 10 seconds",
+                                onClick = { tvManager.sendCommandAsync(TvRemoteCommand("seek_relative", valueMs = 10_000L)) }
+                            )
+                        }
+
+                        // Episode & Stop controls
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(Dimens.spacing8)
+                        ) {
+                            RemoteActionPill(
+                                icon = Icons.Outlined.SkipPrevious,
+                                label = "Prev ep",
+                                onClick = { tvManager.sendCommandAsync(TvRemoteCommand("prev_episode")) },
+                                modifier = Modifier.weight(1f)
+                            )
+                            RemoteActionPill(
+                                icon = Icons.Outlined.Stop,
+                                label = "Stop",
+                                onClick = { tvManager.sendCommandAsync(TvRemoteCommand("stop")) },
+                                modifier = Modifier.weight(1f)
+                            )
+                            RemoteActionPill(
+                                icon = Icons.Outlined.SkipNext,
+                                label = "Next ep",
+                                onClick = { tvManager.sendCommandAsync(TvRemoteCommand("next_episode")) },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+
+                        // Volume controls
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(Dimens.spacing8)
+                        ) {
+                            RemoteActionPill(
+                                icon = LucideIcons.VolumeDown,
+                                label = "Vol -",
+                                onClick = { tvManager.sendCommandAsync(TvRemoteCommand("volume_down")) },
+                                modifier = Modifier.weight(1f)
+                            )
+                            RemoteActionPill(
+                                icon = LucideIcons.VolumeMute,
+                                label = "Mute",
+                                onClick = { tvManager.sendCommandAsync(TvRemoteCommand("volume_mute")) },
+                                modifier = Modifier.weight(1f)
+                            )
+                            RemoteActionPill(
+                                icon = LucideIcons.VolumeUp,
+                                label = "Vol +",
+                                onClick = { tvManager.sendCommandAsync(TvRemoteCommand("volume_up")) },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+
+                    HorizontalDivider(
+                        thickness = EuthopiarGlassTokens.HairlineWidth,
+                        color = EuthopiarGlassTokens.HairlineDivider
+                    )
+
+                    // D-Pad + System Keys
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(Dimens.spacing12)
+                    ) {
+                        RemoteIconPill(
+                            icon = Icons.Outlined.KeyboardArrowUp,
+                            contentDescription = "D-Pad Up",
+                            onClick = { tvManager.sendCommandAsync(TvRemoteCommand("dpad_up")) }
+                        )
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(Dimens.spacing16),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            RemoteIconPill(
+                                icon = Icons.Outlined.KeyboardArrowLeft,
+                                contentDescription = "D-Pad Left",
+                                onClick = { tvManager.sendCommandAsync(TvRemoteCommand("dpad_left")) }
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .size(Dimens.spacing56)
+                                    .pressable(
+                                        scaleDown = EuthopiarMotionTokens.PressScaleCompact,
+                                        role = Role.Button,
+                                        onClickLabel = "Select",
+                                        onClick = { tvManager.sendCommandAsync(TvRemoteCommand("dpad_center")) }
+                                    )
+                                    .clip(CircleShape)
+                                    .background(Color.White, CircleShape),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "OK",
+                                    style = TextStyle(
+                                        fontFamily = AppFontFamily,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 14.sp,
+                                        color = EuthopiarColors.TextDark
+                                    )
+                                )
+                            }
+                            RemoteIconPill(
+                                icon = Icons.Outlined.KeyboardArrowRight,
+                                contentDescription = "D-Pad Right",
+                                onClick = { tvManager.sendCommandAsync(TvRemoteCommand("dpad_right")) }
+                            )
+                        }
+                        RemoteIconPill(
+                            icon = Icons.Outlined.KeyboardArrowDown,
+                            contentDescription = "D-Pad Down",
+                            onClick = { tvManager.sendCommandAsync(TvRemoteCommand("dpad_down")) }
+                        )
+
+                        Spacer(modifier = Modifier.height(Dimens.spacing4))
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(Dimens.spacing12)
+                        ) {
+                            RemoteActionPill(
+                                icon = Icons.AutoMirrored.Outlined.ArrowBack,
+                                label = "Back",
+                                onClick = { tvManager.sendCommandAsync(TvRemoteCommand("back")) },
+                                modifier = Modifier.weight(1f)
+                            )
+                            RemoteActionPill(
+                                icon = Icons.Outlined.Home,
+                                label = "Home",
+                                onClick = { tvManager.sendCommandAsync(TvRemoteCommand("home")) },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+
+                    HorizontalDivider(
+                        thickness = EuthopiarGlassTokens.HairlineWidth,
+                        color = EuthopiarGlassTokens.HairlineDivider
+                    )
+
+                    // Phone Keyboard Bar for TV Search & URL fields
+                    val inputActive = nowPlaying?.activeInputFocused == true
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(Dimens.spacing8)
+                    ) {
                         Text(
-                            text = activeTitle,
+                            text = if (inputActive) {
+                                "TV text field active"
+                            } else {
+                                "Send text to TV"
+                            },
                             style = TextStyle(
                                 fontFamily = AppFontFamily,
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 15.sp,
-                                color = EuthopiarGlassTokens.TextWhite96
+                                fontWeight = FontWeight.Medium,
+                                fontSize = 12.5.sp,
+                                color = if (inputActive) EuthopiarColors.TextWhite96 else EuthopiarColors.TextWhite54
                             ),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
-                        if (np.seasonNumber != null && np.episodeNumber != null) {
-                            val epLabel = np.episodeTitle?.takeIf { it.isNotBlank() }
-                            Text(
-                                text = buildString {
-                                    append("S${np.seasonNumber} · E${np.episodeNumber}")
-                                    if (epLabel != null) append("  $epLabel")
-                                },
-                                style = TextStyle(
-                                    fontFamily = AppFontFamily,
-                                    fontSize = 12.5.sp,
-                                    color = EuthopiarGlassTokens.TextWhite54
-                                ),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+
+                        val sendText = {
+                            val trimmed = keyboardText
+                            if (trimmed.isNotEmpty()) {
+                                tvManager.sendCommandAsync(TvRemoteCommand("text_input", text = trimmed))
+                                keyboardText = ""
+                                try { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) } catch (_: Exception) {}
+                            }
                         }
-                        if (np.durationMs > 0L) {
-                            val fraction = (np.positionMs.toFloat() / np.durationMs.toFloat()).coerceIn(0f, 1f)
-                            LinearProgressIndicator(
-                                progress = { fraction },
-                                color = Color.White,
-                                trackColor = Color.White.copy(alpha = 0.14f),
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = Dimens.minTouchTarget)
+                                .clip(ShapeM)
+                                .background(EuthopiarColors.SurfaceSubtle)
+                                .border(
+                                    width = if (inputActive) Dimens.StrokeWidth else EuthopiarGlassTokens.HairlineWidth,
+                                    color = if (inputActive) EuthopiarColors.HairlineBorderActive else EuthopiarGlassTokens.HairlineBorder,
+                                    shape = ShapeM
+                                )
+                                .padding(start = Dimens.spacing12, end = Dimens.spacing4),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(Dimens.spacing4)
+                        ) {
+                            Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                                if (keyboardText.isEmpty()) {
+                                    Text(
+                                        text = nowPlaying?.currentInputHint?.ifBlank { null } ?: "Search titles or paste URL…",
+                                        style = TextStyle(
+                                            fontFamily = AppFontFamily,
+                                            fontSize = 13.5.sp,
+                                            color = EuthopiarColors.TextWhite42
+                                        ),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                BasicTextField(
+                                    value = keyboardText,
+                                    onValueChange = { keyboardText = it },
+                                    singleLine = true,
+                                    textStyle = TextStyle(
+                                        fontFamily = AppFontFamily,
+                                        fontSize = 14.sp,
+                                        color = EuthopiarColors.TextWhite96
+                                    ),
+                                    cursorBrush = SolidColor(Color.White),
+                                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                                    keyboardActions = KeyboardActions(onSend = { sendText() }),
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+
+                            if (keyboardText.isNotEmpty()) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(Dimens.minTouchTarget)
+                                        .pressable(
+                                            scaleDown = EuthopiarMotionTokens.PressScaleCompact,
+                                            role = Role.Button,
+                                            onClickLabel = "Clear",
+                                            onClick = { keyboardText = "" }
+                                        ),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Close,
+                                        contentDescription = "Clear",
+                                        tint = EuthopiarColors.TextWhite54,
+                                        modifier = Modifier.size(Dimens.iconS)
+                                    )
+                                }
+                            }
+
+                            Box(
                                 modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(3.dp)
-                                    .clip(CircleShape)
-                            )
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
+                                    .size(Dimens.minTouchTarget)
+                                    .pressable(
+                                        enabled = keyboardText.isNotEmpty(),
+                                        scaleDown = EuthopiarMotionTokens.PressScaleLarge,
+                                        role = Role.Button,
+                                        onClickLabel = "Send text to TV",
+                                        onClick = sendText
+                                    ),
+                                contentAlignment = Alignment.Center
                             ) {
-                                Text(
-                                    text = formatTimecode(np.positionMs),
-                                    style = TextStyle(
-                                        fontFamily = AppFontFamily,
-                                        fontSize = 11.5.sp,
-                                        fontFeatureSettings = "tnum",
-                                        color = EuthopiarGlassTokens.TextWhite54
+                                Box(
+                                    modifier = Modifier
+                                        .size(36.dp)
+                                        .clip(ShapeS)
+                                        .background(if (keyboardText.isNotEmpty()) Color.White else EuthopiarColors.SurfaceSelected),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Outlined.Send,
+                                        contentDescription = "Send text to TV",
+                                        tint = if (keyboardText.isNotEmpty()) EuthopiarColors.TextDark else EuthopiarColors.TextWhite42,
+                                        modifier = Modifier.size(Dimens.iconS)
                                     )
-                                )
-                                Text(
-                                    text = formatTimecode(np.durationMs),
-                                    style = TextStyle(
-                                        fontFamily = AppFontFamily,
-                                        fontSize = 11.5.sp,
-                                        fontFeatureSettings = "tnum",
-                                        color = EuthopiarGlassTokens.TextWhite54
-                                    )
-                                )
+                                }
                             }
                         }
                     }
-                } else {
-                    Text(
-                        text = "Nothing actively playing on TV",
-                        style = TextStyle(
-                            fontFamily = AppFontFamily,
-                            fontSize = 13.sp,
-                            color = EuthopiarGlassTokens.TextWhite54
-                        )
-                    )
-                }
 
-                // Primary transport row (-10s / Play-Pause / +10s)
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceEvenly,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    RemoteIconPill(
-                        icon = Icons.Outlined.Replay10,
-                        contentDescription = "Rewind 10 seconds",
-                        onClick = { tvManager.sendCommandAsync(TvRemoteCommand("seek_relative", valueMs = -10_000L)) }
-                    )
-
-                    val isTvPlaying = nowPlaying?.isPlaying == true
-                    Box(
-                        modifier = Modifier
-                            .size(56.dp)
-                            .clip(CircleShape)
-                            .background(Color.White, CircleShape)
-                            .pluginsPressable(
-                                scaleDown = 0.94f,
-                                role = Role.Button,
-                                onClick = {
-                                    tvManager.sendCommandAsync(
-                                        TvRemoteCommand(if (isTvPlaying) "pause" else "play")
-                                    )
+                    // One-tap Setup Sync Push with loading indicator
+                    val isAnyPushActive = isPushingAddons || isPushingDebrid
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(Dimens.spacing12)
+                    ) {
+                        RemoteActionPill(
+                            icon = Icons.Outlined.Extension,
+                            label = "Push addons",
+                            enabled = !isAnyPushActive,
+                            isLoading = isPushingAddons,
+                            onClick = {
+                                coroutineScope.launch {
+                                    isPushingAddons = true
+                                    val res = tvManager.pushConfigToTv(includeAddons = true, includeDebridKeys = false)
+                                    isPushingAddons = false
+                                    isActionError = res.isFailure
+                                    actionFeedback = res.getOrElse { it.message ?: "Push failed" }
+                                    onShowMessage?.invoke(actionFeedback!!)
                                 }
-                            ),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = if (isTvPlaying) Icons.Outlined.Pause else Icons.Outlined.PlayArrow,
-                            contentDescription = if (isTvPlaying) "Pause TV" else "Play TV",
-                            tint = SettingsTokens.TextDark,
-                            modifier = Modifier.size(26.dp)
+                            },
+                            modifier = Modifier.weight(1f)
                         )
-                    }
-
-                    RemoteIconPill(
-                        icon = Icons.Outlined.Forward10,
-                        contentDescription = "Forward 10 seconds",
-                        onClick = { tvManager.sendCommandAsync(TvRemoteCommand("seek_relative", valueMs = 10_000L)) }
-                    )
-                }
-
-                // Episode & Stop controls
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    RemoteActionPill(
-                        icon = Icons.Outlined.SkipPrevious,
-                        label = "Prev ep",
-                        onClick = { tvManager.sendCommandAsync(TvRemoteCommand("prev_episode")) },
-                        modifier = Modifier.weight(1f)
-                    )
-                    RemoteActionPill(
-                        icon = Icons.Outlined.Stop,
-                        label = "Stop",
-                        onClick = { tvManager.sendCommandAsync(TvRemoteCommand("stop")) },
-                        modifier = Modifier.weight(1f)
-                    )
-                    RemoteActionPill(
-                        icon = Icons.Outlined.SkipNext,
-                        label = "Next ep",
-                        onClick = { tvManager.sendCommandAsync(TvRemoteCommand("next_episode")) },
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-
-                // Volume controls
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    RemoteActionPill(
-                        icon = Icons.Outlined.VolumeDown,
-                        label = "Vol -",
-                        onClick = { tvManager.sendCommandAsync(TvRemoteCommand("volume_down")) },
-                        modifier = Modifier.weight(1f)
-                    )
-                    RemoteActionPill(
-                        icon = Icons.Outlined.VolumeOff,
-                        label = "Mute",
-                        onClick = { tvManager.sendCommandAsync(TvRemoteCommand("volume_mute")) },
-                        modifier = Modifier.weight(1f)
-                    )
-                    RemoteActionPill(
-                        icon = Icons.Outlined.VolumeUp,
-                        label = "Vol +",
-                        onClick = { tvManager.sendCommandAsync(TvRemoteCommand("volume_up")) },
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-            }
-
-            // D-Pad + System Keys
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(panelShape)
-                    .background(panelBg, panelShape)
-                    .border(SettingsTokens.HairlineWidth, SettingsTokens.HairlineBorder, panelShape)
-                    .padding(16.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                RemoteIconPill(
-                    icon = Icons.Outlined.KeyboardArrowUp,
-                    contentDescription = "D-Pad Up",
-                    onClick = { tvManager.sendCommandAsync(TvRemoteCommand("dpad_up")) }
-                )
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(18.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    RemoteIconPill(
-                        icon = Icons.Outlined.KeyboardArrowLeft,
-                        contentDescription = "D-Pad Left",
-                        onClick = { tvManager.sendCommandAsync(TvRemoteCommand("dpad_left")) }
-                    )
-                    Box(
-                        modifier = Modifier
-                            .size(56.dp)
-                            .clip(CircleShape)
-                            .background(Color.White, CircleShape)
-                            .pluginsPressable(
-                                scaleDown = 0.94f,
-                                onClick = { tvManager.sendCommandAsync(TvRemoteCommand("dpad_center")) }
-                            ),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = "OK",
-                            style = TextStyle(
-                                fontFamily = AppFontFamily,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 14.sp,
-                                color = SettingsTokens.TextDark
-                            )
-                        )
-                    }
-                    RemoteIconPill(
-                        icon = Icons.Outlined.KeyboardArrowRight,
-                        contentDescription = "D-Pad Right",
-                        onClick = { tvManager.sendCommandAsync(TvRemoteCommand("dpad_right")) }
-                    )
-                }
-                RemoteIconPill(
-                    icon = Icons.Outlined.KeyboardArrowDown,
-                    contentDescription = "D-Pad Down",
-                    onClick = { tvManager.sendCommandAsync(TvRemoteCommand("dpad_down")) }
-                )
-
-                HorizontalDivider(
-                    thickness = SettingsTokens.HairlineWidth,
-                    color = SettingsTokens.HairlineDivider
-                )
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    RemoteActionPill(
-                        icon = Icons.AutoMirrored.Outlined.ArrowBack,
-                        label = "Back",
-                        onClick = { tvManager.sendCommandAsync(TvRemoteCommand("back")) },
-                        modifier = Modifier.weight(1f)
-                    )
-                    RemoteActionPill(
-                        icon = Icons.Outlined.Home,
-                        label = "Home",
-                        onClick = { tvManager.sendCommandAsync(TvRemoteCommand("home")) },
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-            }
-
-            // Phone Keyboard Bar for TV Search & URL fields
-            val inputActive = nowPlaying?.activeInputFocused == true
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(panelShape)
-                    .background(panelBg, panelShape)
-                    .border(
-                        width = if (inputActive) 1.dp else SettingsTokens.HairlineWidth,
-                        color = if (inputActive) Color.White.copy(alpha = 0.45f) else SettingsTokens.HairlineBorder,
-                        shape = panelShape
-                    )
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Text(
-                    text = if (inputActive) {
-                        "TV text input active — type below to fill on TV"
-                    } else {
-                        "Send text to TV keyboard"
-                    },
-                    style = TextStyle(
-                        fontFamily = AppFontFamily,
-                        fontWeight = FontWeight.Medium,
-                        fontSize = 12.5.sp,
-                        color = if (inputActive) EuthopiarGlassTokens.TextWhite96 else EuthopiarGlassTokens.TextWhite54
-                    )
-                )
-
-                val sendText = {
-                    val trimmed = keyboardText
-                    if (trimmed.isNotEmpty()) {
-                        tvManager.sendCommandAsync(TvRemoteCommand("text_input", text = trimmed))
-                        keyboardText = ""
-                        try { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) } catch (_: Exception) {}
-                    }
-                }
-
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .defaultMinSize(minHeight = 48.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(Color.White.copy(alpha = 0.05f))
-                        .border(SettingsTokens.HairlineWidth, SettingsTokens.HairlineBorder, RoundedCornerShape(14.dp))
-                        .padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-                        if (keyboardText.isEmpty()) {
-                            Text(
-                                text = nowPlaying?.currentInputHint?.ifBlank { null } ?: "Search titles or paste URL…",
-                                style = TextStyle(
-                                    fontFamily = AppFontFamily,
-                                    fontSize = 13.5.sp,
-                                    color = EuthopiarGlassTokens.TextWhite42
-                                ),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        BasicTextField(
-                            value = keyboardText,
-                            onValueChange = { keyboardText = it },
-                            singleLine = true,
-                            textStyle = TextStyle(
-                                fontFamily = AppFontFamily,
-                                fontSize = 14.sp,
-                                color = EuthopiarGlassTokens.TextWhite96
-                            ),
-                            cursorBrush = SolidColor(Color.White),
-                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                            keyboardActions = KeyboardActions(onSend = { sendText() }),
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
-
-                    if (keyboardText.isNotEmpty()) {
-                        Box(
-                            modifier = Modifier
-                                .size(34.dp)
-                                .clip(CircleShape)
-                                .pluginsPressable(scaleDown = 0.94f, onClick = { keyboardText = "" }),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Close,
-                                contentDescription = "Clear",
-                                tint = EuthopiarGlassTokens.TextWhite54,
-                                modifier = Modifier.size(15.dp)
-                            )
-                        }
-                    }
-
-                    Box(
-                        modifier = Modifier
-                            .defaultMinSize(minHeight = 36.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(if (keyboardText.isNotEmpty()) Color.White else Color.White.copy(alpha = 0.14f))
-                            .pluginsPressable(
-                                enabled = keyboardText.isNotEmpty(),
-                                scaleDown = 0.96f,
-                                onClick = sendText
-                            )
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Outlined.Send,
-                            contentDescription = "Send text to TV",
-                            tint = if (keyboardText.isNotEmpty()) SettingsTokens.TextDark else EuthopiarGlassTokens.TextWhite42,
-                            modifier = Modifier.size(16.dp)
+                        RemoteActionPill(
+                            icon = Icons.Outlined.Key,
+                            label = "Push Debrid keys",
+                            enabled = !isAnyPushActive,
+                            isLoading = isPushingDebrid,
+                            onClick = {
+                                coroutineScope.launch {
+                                    isPushingDebrid = true
+                                    val res = tvManager.pushConfigToTv(includeAddons = false, includeDebridKeys = true)
+                                    isPushingDebrid = false
+                                    isActionError = res.isFailure
+                                    actionFeedback = res.getOrElse { it.message ?: "Push failed" }
+                                    onShowMessage?.invoke(actionFeedback!!)
+                                }
+                            },
+                            modifier = Modifier.weight(1f)
                         )
                     }
                 }
-            }
-
-            // One-tap Setup Sync Push
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                RemoteActionPill(
-                    icon = Icons.Outlined.Extension,
-                    label = "Push addons",
-                    enabled = !isPushingConfig,
-                    onClick = {
-                        coroutineScope.launch {
-                            isPushingConfig = true
-                            val res = tvManager.pushConfigToTv(includeAddons = true, includeDebridKeys = false)
-                            isPushingConfig = false
-                            isActionError = res.isFailure
-                            actionFeedback = res.getOrElse { it.message ?: "Push failed" }
-                            onShowMessage?.invoke(actionFeedback!!)
-                        }
-                    },
-                    modifier = Modifier.weight(1f)
-                )
-                RemoteActionPill(
-                    icon = Icons.Outlined.Key,
-                    label = "Push Debrid keys",
-                    enabled = !isPushingConfig,
-                    onClick = {
-                        coroutineScope.launch {
-                            isPushingConfig = true
-                            val res = tvManager.pushConfigToTv(includeAddons = false, includeDebridKeys = true)
-                            isPushingConfig = false
-                            isActionError = res.isFailure
-                            actionFeedback = res.getOrElse { it.message ?: "Push failed" }
-                            onShowMessage?.invoke(actionFeedback!!)
-                        }
-                    },
-                    modifier = Modifier.weight(1f)
-                )
             }
         }
 
@@ -1121,32 +1169,32 @@ fun TvCompanionPanel(
 
         AnimatedVisibility(
             visible = !displayMessage.isNullOrBlank(),
-            enter = if (reduceMotion) fadeIn(snap()) else expandVertically(spring(dampingRatio = 1.0f, stiffness = 440f)) + fadeIn(tween(150)),
-            exit = if (reduceMotion) fadeOut(snap()) else shrinkVertically(spring(dampingRatio = 1.0f, stiffness = 460f)) + fadeOut(tween(120))
+            enter = if (reduceMotion) fadeIn(snap()) else fadeIn(tween(Motion.DurationEnter, easing = Motion.EaseOutQuint)),
+            exit = if (reduceMotion) fadeOut(snap()) else fadeOut(tween(Motion.DurationExit, easing = Motion.EaseOutQuint))
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
+                    .clip(ShapeM)
                     .background(
-                        if (isErrorBanner) Color(0xFFEF4444).copy(alpha = 0.12f)
-                        else Color.White.copy(alpha = 0.06f)
+                        if (isErrorBanner) EuthopiarColors.DestructiveSurface
+                        else EuthopiarColors.SurfaceSubtle
                     )
                     .border(
-                        width = SettingsTokens.HairlineWidth,
-                        color = if (isErrorBanner) Color(0xFFEF4444).copy(alpha = 0.34f) else SettingsTokens.HairlineBorder,
-                        shape = RoundedCornerShape(12.dp)
+                        width = EuthopiarGlassTokens.HairlineWidth,
+                        color = if (isErrorBanner) EuthopiarColors.Error.copy(alpha = 0.35f) else EuthopiarGlassTokens.HairlineBorder,
+                        shape = ShapeM
                     )
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                    .padding(horizontal = Dimens.spacing12, vertical = Dimens.spacing12),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(Dimens.spacing8)
             ) {
                 if (isErrorBanner) {
                     Icon(
                         imageVector = Icons.Outlined.ErrorOutline,
                         contentDescription = null,
-                        tint = Color(0xFFFCA5A5),
-                        modifier = Modifier.size(16.dp)
+                        tint = EuthopiarColors.DestructiveText,
+                        modifier = Modifier.size(Dimens.iconS)
                     )
                 }
                 Text(
@@ -1155,8 +1203,11 @@ fun TvCompanionPanel(
                         fontFamily = AppFontFamily,
                         fontSize = 12.5.sp,
                         lineHeight = 17.sp,
-                        color = if (isErrorBanner) Color(0xFFFECACA) else SettingsTokens.TextWhite88
-                    )
+                        color = if (isErrorBanner) EuthopiarColors.DestructiveText else EuthopiarColors.TextWhite88
+                    ),
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
                 )
             }
         }
@@ -1174,11 +1225,11 @@ private fun TvCompanionInputField(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .defaultMinSize(minHeight = 48.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .background(Color.White.copy(alpha = 0.05f))
-            .border(SettingsTokens.HairlineWidth, SettingsTokens.HairlineBorder, RoundedCornerShape(14.dp))
-            .padding(horizontal = 14.dp, vertical = 12.dp),
+            .defaultMinSize(minHeight = Dimens.minTouchTarget)
+            .clip(ShapeM)
+            .background(EuthopiarColors.SurfaceSubtle)
+            .border(EuthopiarGlassTokens.HairlineWidth, EuthopiarGlassTokens.HairlineBorder, ShapeM)
+            .padding(horizontal = Dimens.spacing16, vertical = Dimens.spacing12),
         contentAlignment = Alignment.CenterStart
     ) {
         if (value.isEmpty()) {
@@ -1187,7 +1238,7 @@ private fun TvCompanionInputField(
                 style = TextStyle(
                     fontFamily = AppFontFamily,
                     fontSize = 13.5.sp,
-                    color = EuthopiarGlassTokens.TextWhite42
+                    color = EuthopiarColors.TextWhite42
                 ),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -1200,9 +1251,8 @@ private fun TvCompanionInputField(
             textStyle = TextStyle(
                 fontFamily = if (useMonospace) FontFamily.Monospace else AppFontFamily,
                 fontSize = 14.sp,
-                fontFeatureSettings = "tnum",
-                color = EuthopiarGlassTokens.TextWhite96
-            ),
+                color = EuthopiarColors.TextWhite96
+            ).tabularNumbers(),
             cursorBrush = SolidColor(Color.White),
             keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
             modifier = Modifier.fillMaxWidth()
@@ -1216,20 +1266,40 @@ private fun RemoteIconPill(
     contentDescription: String,
     onClick: () -> Unit
 ) {
+    val isAmoled = LocalAmoledMode.current
+    val isLiquidGlass = LocalGlassStyle.current == GlassStyle.LIQUID
+    val pillFill = if (isLiquidGlass) Color.White.copy(alpha = 0.09f) else EuthopiarColors.SurfaceSubtle
+    val edgeMod = if (isLiquidGlass) {
+        Modifier.liquidGlassButtonEdgeOverlay(shape = CircleShape, isAmoled = isAmoled)
+    } else {
+        Modifier.appleFrostedEdgeIllumination(
+            shape = CircleShape,
+            isAmoled = isAmoled,
+            borderWidth = EuthopiarGlassTokens.HairlineWidth,
+            borderColorOverride = EuthopiarGlassTokens.HairlineBorder,
+            showBodySheen = true,
+            showInnerTopGlow = true
+        )
+    }
     Box(
         modifier = Modifier
-            .size(48.dp)
+            .size(Dimens.minTouchTarget)
+            .pressable(
+                scaleDown = EuthopiarMotionTokens.PressScaleCompact,
+                role = Role.Button,
+                onClickLabel = contentDescription,
+                onClick = onClick
+            )
             .clip(CircleShape)
-            .background(Color.White.copy(alpha = 0.08f), CircleShape)
-            .border(SettingsTokens.HairlineWidth, SettingsTokens.HairlineBorder, CircleShape)
-            .pluginsPressable(scaleDown = 0.94f, role = Role.Button, onClick = onClick),
+            .background(pillFill, CircleShape)
+            .then(edgeMod),
         contentAlignment = Alignment.Center
     ) {
         Icon(
             imageVector = icon,
             contentDescription = contentDescription,
             tint = Color.White,
-            modifier = Modifier.size(22.dp)
+            modifier = Modifier.size(Dimens.iconL)
         )
     }
 }
@@ -1240,33 +1310,62 @@ private fun RemoteActionPill(
     label: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    enabled: Boolean = true
+    enabled: Boolean = true,
+    isLoading: Boolean = false
 ) {
+    val isAmoled = LocalAmoledMode.current
+    val isLiquidGlass = LocalGlassStyle.current == GlassStyle.LIQUID
+    val pillFill = if (isLiquidGlass) Color.White.copy(alpha = 0.09f) else EuthopiarColors.SurfaceSubtle
+    val edgeMod = if (isLiquidGlass) {
+        Modifier.liquidGlassButtonEdgeOverlay(shape = CircleShape, isAmoled = isAmoled)
+    } else {
+        Modifier.appleFrostedEdgeIllumination(
+            shape = CircleShape,
+            isAmoled = isAmoled,
+            borderWidth = EuthopiarGlassTokens.HairlineWidth,
+            borderColorOverride = EuthopiarGlassTokens.HairlineBorder,
+            showBodySheen = true,
+            showInnerTopGlow = true
+        )
+    }
     Row(
         modifier = modifier
-            .defaultMinSize(minHeight = 48.dp)
+            .defaultMinSize(minHeight = Dimens.minTouchTarget)
+            .pressable(
+                enabled = enabled && !isLoading,
+                scaleDown = EuthopiarMotionTokens.PressScaleLarge,
+                role = Role.Button,
+                onClick = onClick
+            )
             .clip(CircleShape)
-            .background(Color.White.copy(alpha = 0.07f), CircleShape)
-            .border(SettingsTokens.HairlineWidth, SettingsTokens.HairlineBorder, CircleShape)
-            .pluginsPressable(enabled = enabled, scaleDown = 0.96f, role = Role.Button, onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 10.dp),
+            .background(pillFill, CircleShape)
+            .then(edgeMod)
+            .padding(horizontal = Dimens.spacing12, vertical = Dimens.spacing12),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = Color.White,
-            modifier = Modifier.size(16.dp)
-        )
-        Spacer(modifier = Modifier.width(6.dp))
+        if (isLoading) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(Dimens.iconS),
+                color = Color.White,
+                strokeWidth = 1.8.dp
+            )
+        } else {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = Color.White,
+                modifier = Modifier.size(Dimens.iconS)
+            )
+        }
+        Spacer(modifier = Modifier.width(Dimens.spacing8))
         Text(
             text = label,
             style = TextStyle(
                 fontFamily = AppFontFamily,
                 fontWeight = FontWeight.Medium,
                 fontSize = 12.5.sp,
-                color = SettingsTokens.TextWhite88
+                color = EuthopiarColors.TextWhite88
             ),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis

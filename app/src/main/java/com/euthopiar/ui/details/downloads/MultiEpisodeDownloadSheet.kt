@@ -5,9 +5,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
@@ -31,7 +29,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -75,7 +72,6 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -87,16 +83,29 @@ import com.euthopiar.data.local.PlaybackHistoryEntity
 import com.euthopiar.download.DownloadItem
 import com.euthopiar.download.DownloadState
 import com.euthopiar.ui.navigation.LocalNavbarVisible
-import com.euthopiar.ui.theme.AppFontFamily
+import com.euthopiar.ui.theme.AppGlassTypography
+import com.euthopiar.ui.theme.AppTypography
 import com.euthopiar.ui.theme.Dimens
+import com.euthopiar.ui.theme.EuthopiarColors
 import com.euthopiar.ui.theme.EuthopiarGlassTokens
+import com.euthopiar.ui.theme.EuthopiarMotionTokens
+import com.euthopiar.ui.theme.EuthopiarRadii
 import com.euthopiar.ui.theme.LocalAmoledMode
 import com.euthopiar.ui.theme.LocalReduceMotion
 import com.euthopiar.ui.theme.LocalUiBlurEnabled
+import com.euthopiar.ui.theme.Motion
+import com.euthopiar.ui.theme.ShapeCard
+import com.euthopiar.ui.theme.ShapeFull
+import com.euthopiar.ui.theme.ShapeM
+import com.euthopiar.ui.theme.ShapeS
+import com.euthopiar.ui.theme.ShapeSheet
+import com.euthopiar.ui.theme.ShapeXS
+import com.euthopiar.ui.theme.TextPrimary
 import com.euthopiar.ui.theme.adaptiveHorizontalSafePadding
+import com.euthopiar.ui.theme.euthopiarGlassCard
+import com.euthopiar.ui.theme.rememberGpuToggleProgress
+import com.euthopiar.ui.theme.tabularNumbers
 import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.HazeTint
-import dev.chrisbanes.haze.hazeEffect
 import kotlinx.coroutines.launch
 import java.util.Locale
 
@@ -202,7 +211,7 @@ fun MultiEpisodeDownloadSheet(
             withFrameNanos { }
             sheetProgress.animateTo(
                 targetValue = 1f,
-                animationSpec = spring(dampingRatio = 0.85f, stiffness = 380f)
+                animationSpec = EuthopiarMotionTokens.SpringSheet
             )
         }
     }
@@ -216,7 +225,7 @@ fun MultiEpisodeDownloadSheet(
                 } else {
                     sheetProgress.animateTo(
                         targetValue = 0f,
-                        animationSpec = tween(durationMillis = 160, easing = LinearOutSlowInEasing)
+                        animationSpec = tween(durationMillis = Motion.DurationSheetExit, easing = Motion.DrawerCurve)
                     )
                     onDismiss()
                 }
@@ -228,12 +237,7 @@ fun MultiEpisodeDownloadSheet(
 
     val maxSheetHeight = (configuration.screenHeightDp * 0.84f).dp
     val maxSheetHeightPx = with(density) { maxSheetHeight.toPx() }
-    val sheetShape = RoundedCornerShape(
-        topStart = EuthopiarGlassTokens.RadiusSheet,
-        topEnd = EuthopiarGlassTokens.RadiusSheet
-    )
-    val sheetFill = EuthopiarGlassTokens.cardFill(isAmoled)
-    val fallbackFill = EuthopiarGlassTokens.fallbackFill(isAmoled)
+    val sheetShape = ShapeSheet
 
     Box(
         modifier = modifier
@@ -308,22 +312,10 @@ fun MultiEpisodeDownloadSheet(
                         }
                     }
                 )
-                .clip(sheetShape)
-                .then(
-                    if (uiBlurEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && hazeState != null) {
-                        Modifier.hazeEffect(state = hazeState) {
-                            blurRadius = EuthopiarGlassTokens.BlurRadius
-                            tints = listOf(HazeTint(sheetFill))
-                            fallbackTint = HazeTint(fallbackFill)
-                        }
-                    } else {
-                        Modifier.background(fallbackFill)
-                    }
-                )
-                .border(
-                    width = EuthopiarGlassTokens.HairlineWidth,
-                    color = EuthopiarGlassTokens.HairlineBorder,
-                    shape = sheetShape
+                .euthopiarGlassCard(
+                    shape = sheetShape,
+                    hazeState = hazeState,
+                    isAmoled = isAmoled
                 )
         ) {
             Column(
@@ -335,13 +327,13 @@ fun MultiEpisodeDownloadSheet(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 10.dp, bottom = 8.dp),
+                        .padding(top = Dimens.spacing12, bottom = Dimens.spacing8),
                     contentAlignment = Alignment.Center
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(width = 36.dp, height = 4.dp)
-                            .clip(CircleShape)
+                            .size(width = Dimens.dragHandleWidth, height = Dimens.dragHandleHeight)
+                            .clip(ShapeFull)
                             .background(Color.White.copy(alpha = 0.28f))
                     )
                 }
@@ -350,19 +342,21 @@ fun MultiEpisodeDownloadSheet(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 24.dp)
-                        .padding(bottom = 14.dp)
+                        .padding(horizontal = Dimens.spacing24)
+                        .padding(bottom = Dimens.spacing12)
                 ) {
                     Text(
                         text = "Download episodes",
-                        style = EuthopiarGlassTokens.HeaderTitle
+                        style = EuthopiarGlassTokens.HeaderTitle,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
-                    Spacer(modifier = Modifier.height(2.dp))
+                    Spacer(modifier = Modifier.height(Dimens.spacing2))
                     Text(
-                        text = "${detail.title} · Season $activeSeason (${seasonEpisodes.size} eps)",
+                        text = "${detail.title} — Season $activeSeason (${seasonEpisodes.size} eps)",
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        style = EuthopiarGlassTokens.HeaderSubtitle
+                        style = EuthopiarGlassTokens.HeaderSubtitle.tabularNumbers()
                     )
                 }
 
@@ -374,13 +368,13 @@ fun MultiEpisodeDownloadSheet(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 12.dp)
+                        .padding(horizontal = Dimens.spacing20, vertical = Dimens.spacing12)
                 ) {
                     // Season Switcher
                     if (availableSeasons.size > 1) {
                         LazyRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            contentPadding = PaddingValues(end = 8.dp)
+                            horizontalArrangement = Arrangement.spacedBy(Dimens.spacing8),
+                            contentPadding = PaddingValues(end = Dimens.spacing8)
                         ) {
                             items(availableSeasons) { season ->
                                 BatchOptionPill(
@@ -394,17 +388,17 @@ fun MultiEpisodeDownloadSheet(
                                 )
                             }
                         }
-                        Spacer(modifier = Modifier.height(12.dp))
+                        Spacer(modifier = Modifier.height(Dimens.spacing8))
                     }
 
                     // Selection Filter + Preferred Quality compact glass controls
                     Text(
-                        text = "SELECTION",
-                        style = EuthopiarGlassTokens.SectionHeader
+                        text = "Selection",
+                        style = AppGlassTypography.sectionLabel
                     )
-                    Spacer(modifier = Modifier.height(6.dp))
+                    Spacer(modifier = Modifier.height(Dimens.spacing4))
                     Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(Dimens.spacing8),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         BatchEpisodeFilter.entries.forEach { filter ->
@@ -420,14 +414,14 @@ fun MultiEpisodeDownloadSheet(
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(12.dp))
+                    Spacer(modifier = Modifier.height(Dimens.spacing8))
                     Text(
-                        text = "PREFERRED QUALITY",
-                        style = EuthopiarGlassTokens.SectionHeader
+                        text = "Preferred quality",
+                        style = AppGlassTypography.sectionLabel
                     )
-                    Spacer(modifier = Modifier.height(6.dp))
+                    Spacer(modifier = Modifier.height(Dimens.spacing4))
                     LazyRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(Dimens.spacing8)
                     ) {
                         items(BatchPreferredQuality.entries) { quality ->
                             BatchOptionPill(
@@ -442,47 +436,43 @@ fun MultiEpisodeDownloadSheet(
                         }
                     }
 
-                    // Prefer Same Provider monochrome glass toggle
-                    Spacer(modifier = Modifier.height(12.dp))
+                    // Prefer Same Provider hairline toggle row (no card-in-card border)
+                    Spacer(modifier = Modifier.height(Dimens.spacing8))
+                    HorizontalDivider(
+                        thickness = EuthopiarGlassTokens.HairlineWidth,
+                        color = EuthopiarGlassTokens.HairlineDivider
+                    )
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(Color.White.copy(alpha = 0.05f))
-                            .border(
-                                width = EuthopiarGlassTokens.HairlineWidth,
-                                color = Color.White.copy(alpha = 0.12f),
-                                shape = RoundedCornerShape(14.dp)
-                            )
-                            .clickable(enabled = !batchState.isRunning) {
+                            .heightIn(min = Dimens.minTouchTarget)
+                            .clickable(enabled = !batchState.isRunning, role = Role.Switch) {
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 preferSameProvider = !preferSameProvider
                             }
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                            .padding(vertical = Dimens.spacing8),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = "Prefer same source",
-                                style = TextStyle(
-                                    fontFamily = AppFontFamily,
+                                style = AppTypography.bodyLarge.copy(
                                     fontSize = 14.sp,
                                     fontWeight = FontWeight.Medium,
                                     color = EuthopiarGlassTokens.TextWhite96
-                                )
+                                ),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = "Use matching provider across selected episodes",
-                                style = TextStyle(
-                                    fontFamily = AppFontFamily,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Normal,
-                                    color = EuthopiarGlassTokens.TextWhite54
-                                )
+                                text = "Use matching provider across episodes",
+                                style = AppGlassTypography.caption,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
-                        Spacer(modifier = Modifier.width(12.dp))
+                        Spacer(modifier = Modifier.width(Dimens.spacing12))
                         MonochromeGlassSwitch(
                             checked = preferSameProvider,
                             enabled = !batchState.isRunning
@@ -494,45 +484,44 @@ fun MultiEpisodeDownloadSheet(
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(top = 10.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(Color.White.copy(alpha = 0.06f))
-                                .border(0.5.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(12.dp))
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                                .padding(top = Dimens.spacing8)
+                                .clip(ShapeS)
+                                .background(EuthopiarColors.SurfaceSubtle)
+                                .border(Dimens.HairlineWidth, EuthopiarColors.HairlineDivider, ShapeS)
+                                .padding(horizontal = Dimens.spacing12, vertical = Dimens.spacing8),
+                            verticalArrangement = Arrangement.spacedBy(Dimens.spacing8)
                         ) {
                             val progressText = if (batchState.isRunning) {
                                 val label = batchState.currentEpisodeLabel ?: "Preparing..."
-                                val queuedNote = if (batchState.enqueuedCount > 0) " · ${batchState.enqueuedCount} queued" else ""
+                                val queuedNote = if (batchState.enqueuedCount > 0) " (${batchState.enqueuedCount} queued)" else ""
                                 "Resolving $label (${batchState.processedCount}/${batchState.totalCount})$queuedNote"
                             } else {
                                 batchState.statusMessage.orEmpty()
                             }
                             Text(
                                 text = progressText,
-                                style = TextStyle(
-                                    fontFamily = AppFontFamily,
-                                    fontSize = 12.sp,
+                                style = AppTypography.bodySmall.copy(
                                     fontWeight = FontWeight.Medium,
-                                    fontFeatureSettings = "tnum",
                                     color = EuthopiarGlassTokens.TextWhite96
-                                )
+                                ).tabularNumbers(),
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
                             )
                             if (batchState.isRunning && batchState.totalCount > 0) {
                                 LinearProgressIndicator(
                                     progress = { (batchState.processedCount.toFloat() / batchState.totalCount.toFloat()).coerceIn(0.03f, 1f) },
-                                    color = Color.White,
-                                    trackColor = Color.White.copy(alpha = 0.14f),
+                                    color = TextPrimary,
+                                    trackColor = EuthopiarColors.SurfaceElevated,
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .height(2.5.dp)
-                                        .clip(CircleShape)
+                                        .height(Dimens.spacing4)
+                                        .clip(ShapeFull)
                                 )
                             }
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(10.dp))
+                    Spacer(modifier = Modifier.height(Dimens.spacing8))
                     HorizontalDivider(
                         thickness = EuthopiarGlassTokens.HairlineWidth,
                         color = EuthopiarGlassTokens.HairlineDivider
@@ -584,37 +573,34 @@ fun MultiEpisodeDownloadSheet(
                     val ctaInteraction = remember { MutableInteractionSource() }
                     val ctaPressed by ctaInteraction.collectIsPressedAsState()
                     val ctaScale by animateFloatAsState(
-                        targetValue = if (ctaPressed && !reduceMotion) 0.96f else 1f,
-                        animationSpec = if (reduceMotion) snap() else spring(
-                            dampingRatio = Spring.DampingRatioNoBouncy,
-                            stiffness = Spring.StiffnessMedium
-                        ),
+                        targetValue = if (ctaPressed && !reduceMotion) EuthopiarMotionTokens.PressScaleLarge else 1f,
+                        animationSpec = if (reduceMotion) snap() else EuthopiarMotionTokens.SpringPress,
                         label = "batchCtaScale"
                     )
                     val canStart = !batchState.isRunning && selectedEpisodes.isNotEmpty()
                     val ctaContainer = when {
-                        batchState.isRunning -> Color.White.copy(alpha = 0.14f)
-                        canStart -> Color.White
-                        else -> Color.White.copy(alpha = 0.14f)
+                        batchState.isRunning -> EuthopiarColors.SurfaceSelected
+                        canStart -> TextPrimary
+                        else -> EuthopiarColors.SurfaceSelected
                     }
-                    val ctaContentColor = if (canStart) EuthopiarGlassTokens.TextDark else Color.White
+                    val ctaContentColor = if (canStart) EuthopiarGlassTokens.TextDark else TextPrimary
 
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(50.dp)
+                            .height(Dimens.buttonHeight)
                             .graphicsLayer {
                                 scaleX = ctaScale
                                 scaleY = ctaScale
                             }
-                            .clip(RoundedCornerShape(16.dp))
+                            .clip(ShapeCard)
                             .background(ctaContainer)
                             .then(
                                 if (batchState.isRunning || !canStart) {
                                     Modifier.border(
-                                        0.5.dp,
-                                        Color.White.copy(alpha = 0.18f),
-                                        RoundedCornerShape(16.dp)
+                                        Dimens.HairlineWidth,
+                                        EuthopiarColors.HairlineBorder,
+                                        ShapeCard
                                     )
                                 } else Modifier
                             )
@@ -635,30 +621,26 @@ fun MultiEpisodeDownloadSheet(
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            horizontalArrangement = Arrangement.spacedBy(Dimens.spacing8)
                         ) {
                             if (batchState.isRunning) {
                                 CircularProgressIndicator(
-                                    modifier = Modifier.size(16.dp),
-                                    color = Color.White,
+                                    modifier = Modifier.size(Dimens.iconS),
+                                    color = TextPrimary,
                                     strokeWidth = 2.dp
                                 )
                                 Text(
                                     text = "Cancel Batch (${batchState.processedCount}/${batchState.totalCount})",
-                                    style = TextStyle(
-                                        fontFamily = AppFontFamily,
-                                        fontSize = 14.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        fontFeatureSettings = "tnum",
-                                        color = Color.White
-                                    )
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    style = AppTypography.labelLarge.copy(color = TextPrimary).tabularNumbers()
                                 )
                             } else {
                                 Icon(
                                     imageVector = Icons.Outlined.FileDownload,
                                     contentDescription = null,
                                     tint = ctaContentColor.copy(alpha = if (canStart) 1f else 0.55f),
-                                    modifier = Modifier.size(18.dp)
+                                    modifier = Modifier.size(Dimens.iconM)
                                 )
                                 Text(
                                     text = if (selectedEpisodes.isEmpty()) {
@@ -666,13 +648,11 @@ fun MultiEpisodeDownloadSheet(
                                     } else {
                                         "Download ${selectedEpisodes.size} ${if (selectedEpisodes.size == 1) "Episode" else "Episodes"}"
                                     },
-                                    style = TextStyle(
-                                        fontFamily = AppFontFamily,
-                                        fontSize = 14.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        fontFeatureSettings = "tnum",
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    style = AppTypography.labelLarge.copy(
                                         color = ctaContentColor.copy(alpha = if (canStart) 1f else 0.55f)
-                                    )
+                                    ).tabularNumbers()
                                 )
                             }
                         }
@@ -688,33 +668,37 @@ private fun MonochromeGlassSwitch(
     checked: Boolean,
     enabled: Boolean
 ) {
+    val reduceMotion = LocalReduceMotion.current
+    val density = LocalDensity.current
     val trackColor by animateColorAsState(
-        targetValue = if (checked) Color.White else Color.White.copy(alpha = 0.14f),
+        targetValue = if (checked) TextPrimary else EuthopiarColors.SurfaceSelected,
+        animationSpec = if (reduceMotion) snap() else tween(Motion.DurationExit, easing = Motion.EaseOutQuint),
         label = "switchTrack"
     )
     val thumbColor by animateColorAsState(
-        targetValue = if (checked) Color.Black else Color.White.copy(alpha = 0.85f),
+        targetValue = if (checked) Color.Black else EuthopiarColors.TextWhite88,
+        animationSpec = if (reduceMotion) snap() else tween(Motion.DurationExit, easing = Motion.EaseOutQuint),
         label = "switchThumb"
     )
-    val thumbOffset by animateDpAsState(
-        targetValue = if (checked) 20.dp else 2.dp,
-        animationSpec = spring(dampingRatio = 0.82f, stiffness = 460f),
-        label = "switchThumbOffset"
-    )
+    val thumbProgress by rememberGpuToggleProgress(checked)
+    val knobInsetPx = with(density) { 3.dp.toPx() }
+    val travelPx = with(density) { (Dimens.toggleWidth - Dimens.toggleKnobSize - 6.dp).toPx() }
 
     Box(
         modifier = Modifier
-            .size(width = 44.dp, height = 24.dp)
-            .clip(CircleShape)
+            .size(width = Dimens.toggleWidth, height = Dimens.toggleHeight)
+            .clip(ShapeFull)
             .background(trackColor.copy(alpha = if (enabled) trackColor.alpha else trackColor.alpha * 0.5f))
-            .border(0.5.dp, Color.White.copy(alpha = if (checked) 0.0f else 0.18f), CircleShape),
+            .border(Dimens.HairlineWidth, Color.White.copy(alpha = if (checked) 0.0f else 0.18f), ShapeFull),
         contentAlignment = Alignment.CenterStart
     ) {
         Box(
             modifier = Modifier
-                .offset(x = thumbOffset)
-                .size(20.dp)
-                .clip(CircleShape)
+                .graphicsLayer {
+                    translationX = knobInsetPx + travelPx * thumbProgress
+                }
+                .size(Dimens.toggleKnobSize)
+                .clip(ShapeFull)
                 .background(thumbColor)
         )
     }
@@ -727,33 +711,46 @@ private fun BatchOptionPill(
     enabled: Boolean,
     onClick: () -> Unit
 ) {
+    val reduceMotion = LocalReduceMotion.current
     val bgColor by animateColorAsState(
-        targetValue = if (selected) Color.White else Color.White.copy(alpha = 0.07f),
+        targetValue = if (selected) TextPrimary else EuthopiarColors.SurfaceSubtle,
+        animationSpec = if (reduceMotion) snap() else tween(Motion.DurationExit, easing = Motion.EaseOutQuint),
         label = "pillBg"
     )
-    val borderColor = if (selected) Color.White else Color.White.copy(alpha = 0.14f)
+    val borderColor = if (selected) TextPrimary else EuthopiarColors.HairlineBorder
     val textColor = if (selected) EuthopiarGlassTokens.TextDark else EuthopiarGlassTokens.TextWhite82
 
     Box(
         modifier = Modifier
-            .heightIn(min = 34.dp)
-            .clip(RoundedCornerShape(10.dp))
-            .background(bgColor)
-            .border(0.5.dp, borderColor, RoundedCornerShape(10.dp))
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-            .padding(horizontal = 13.dp, vertical = 7.dp),
+            .heightIn(min = Dimens.minTouchTarget)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                enabled = enabled,
+                role = Role.Button,
+                onClick = onClick
+            ),
         contentAlignment = Alignment.Center
     ) {
-        Text(
-            text = label,
-            maxLines = 1,
-            style = TextStyle(
-                fontFamily = AppFontFamily,
-                fontSize = 12.sp,
-                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                color = textColor.copy(alpha = if (enabled) 1f else 0.50f)
+        Box(
+            modifier = Modifier
+                .height(Dimens.chipHeight)
+                .clip(ShapeM)
+                .background(bgColor)
+                .border(Dimens.HairlineWidth, borderColor, ShapeM)
+                .padding(horizontal = Dimens.spacing12),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = label,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                style = AppTypography.bodySmall.copy(
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                    color = textColor.copy(alpha = if (enabled) 1f else 0.50f)
+                ).tabularNumbers()
             )
-        )
+        }
     }
 }
 
@@ -779,7 +776,7 @@ private fun BatchEpisodeCheckRow(
             .fillMaxWidth()
             .heightIn(min = 52.dp)
             .clickable(enabled = enabled, role = Role.Checkbox, onClick = onToggle)
-            .padding(vertical = 10.dp, horizontal = 4.dp),
+            .padding(vertical = Dimens.spacing8, horizontal = Dimens.spacing4),
         verticalAlignment = Alignment.CenterVertically
     ) {
         // Leading status / checkbox glyph
@@ -788,14 +785,14 @@ private fun BatchEpisodeCheckRow(
                 Box(
                     modifier = Modifier
                         .size(22.dp)
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(Color(0xFF00E676).copy(alpha = 0.16f)),
+                        .clip(ShapeS)
+                        .background(EuthopiarColors.SuccessSurface),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = Icons.Outlined.DownloadDone,
                         contentDescription = "Downloaded",
-                        tint = Color(0xFF00E676),
+                        tint = EuthopiarColors.Success,
                         modifier = Modifier.size(14.dp)
                     )
                 }
@@ -810,7 +807,7 @@ private fun BatchEpisodeCheckRow(
                             progress = { (pct / 100f).coerceIn(0.05f, 1f) },
                             modifier = Modifier.size(18.dp),
                             strokeWidth = 2.dp,
-                            color = Color.White,
+                            color = TextPrimary,
                             trackColor = Color.White.copy(alpha = 0.18f),
                             strokeCap = StrokeCap.Round
                         )
@@ -818,7 +815,7 @@ private fun BatchEpisodeCheckRow(
                         CircularProgressIndicator(
                             modifier = Modifier.size(18.dp),
                             strokeWidth = 2.dp,
-                            color = Color.White,
+                            color = TextPrimary,
                             trackColor = Color.White.copy(alpha = 0.18f)
                         )
                     }
@@ -828,14 +825,14 @@ private fun BatchEpisodeCheckRow(
                 Box(
                     modifier = Modifier
                         .size(22.dp)
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(Color.White.copy(alpha = 0.12f)),
+                        .clip(ShapeS)
+                        .background(EuthopiarColors.SurfacePressed),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = Icons.Outlined.Pause,
                         contentDescription = "Paused",
-                        tint = Color.White.copy(alpha = 0.85f),
+                        tint = EuthopiarColors.TextWhite88,
                         modifier = Modifier.size(13.dp)
                     )
                 }
@@ -844,12 +841,12 @@ private fun BatchEpisodeCheckRow(
                 Box(
                     modifier = Modifier
                         .size(22.dp)
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(if (isSelected) Color.White else Color.Transparent)
+                        .clip(ShapeS)
+                        .background(if (isSelected) TextPrimary else Color.Transparent)
                         .border(
-                            width = if (isSelected) 0.dp else 1.25.dp,
-                            color = if (isSelected) Color.White else Color.White.copy(alpha = 0.35f),
-                            shape = RoundedCornerShape(6.dp)
+                            width = if (isSelected) 0.dp else Dimens.StrokeWidth,
+                            color = if (isSelected) TextPrimary else EuthopiarColors.TextWhite38,
+                            shape = ShapeS
                         ),
                     contentAlignment = Alignment.Center
                 ) {
@@ -865,48 +862,44 @@ private fun BatchEpisodeCheckRow(
             }
         }
 
-        Spacer(modifier = Modifier.width(12.dp))
+        Spacer(modifier = Modifier.width(Dimens.spacing12))
 
         Column(modifier = Modifier.weight(1f)) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(Dimens.spacing8)
             ) {
                 Text(
                     text = epCode,
-                    style = TextStyle(
-                        fontFamily = AppFontFamily,
-                        fontSize = 12.sp,
+                    style = AppTypography.bodySmall.copy(
                         fontWeight = FontWeight.SemiBold,
-                        fontFeatureSettings = "tnum",
-                        color = if (isCompleted) Color.White.copy(alpha = 0.45f) else Color.White.copy(alpha = 0.72f)
-                    )
+                        color = if (isCompleted) EuthopiarColors.TextWhite45 else EuthopiarColors.TextWhite72
+                    ).tabularNumbers()
                 )
                 Text(
                     text = episode.title.ifBlank { "Episode ${episode.episodeNumber}" },
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    style = TextStyle(
-                        fontFamily = AppFontFamily,
+                    modifier = Modifier.weight(1f, fill = false),
+                    style = AppTypography.bodyMedium.copy(
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Medium,
-                        color = if (isCompleted) Color.White.copy(alpha = 0.45f) else EuthopiarGlassTokens.TextWhite96
+                        color = if (isCompleted) EuthopiarColors.TextWhite45 else EuthopiarGlassTokens.TextWhite96
                     )
                 )
             }
         }
 
-        Spacer(modifier = Modifier.width(8.dp))
+        Spacer(modifier = Modifier.width(Dimens.spacing8))
 
         when {
             isCompleted -> {
                 Text(
                     text = "Downloaded",
-                    style = TextStyle(
-                        fontFamily = AppFontFamily,
-                        fontSize = 11.sp,
+                    maxLines = 1,
+                    style = AppTypography.labelSmall.copy(
                         fontWeight = FontWeight.Medium,
-                        color = Color(0xFF00E676).copy(alpha = 0.85f)
+                        color = EuthopiarColors.Success.copy(alpha = 0.85f)
                     )
                 )
             }
@@ -918,45 +911,40 @@ private fun BatchEpisodeCheckRow(
                 }
                 Text(
                     text = statusLabel,
-                    style = TextStyle(
-                        fontFamily = AppFontFamily,
-                        fontSize = 11.sp,
+                    maxLines = 1,
+                    style = AppTypography.labelSmall.copy(
                         fontWeight = FontWeight.Medium,
-                        fontFeatureSettings = "tnum",
-                        color = Color.White.copy(alpha = 0.85f)
-                    )
+                        color = EuthopiarColors.TextWhite88
+                    ).tabularNumbers()
                 )
             }
             isPaused -> {
                 Text(
                     text = if (pct > 0) "Paused $pct%" else "Paused",
-                    style = TextStyle(
-                        fontFamily = AppFontFamily,
-                        fontSize = 11.sp,
+                    maxLines = 1,
+                    style = AppTypography.labelSmall.copy(
                         fontWeight = FontWeight.Medium,
-                        fontFeatureSettings = "tnum",
                         color = EuthopiarGlassTokens.TextWhite54
-                    )
+                    ).tabularNumbers()
                 )
             }
             isFailed -> {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                    horizontalArrangement = Arrangement.spacedBy(Dimens.spacing4)
                 ) {
                     Icon(
                         imageVector = Icons.Outlined.Refresh,
                         contentDescription = null,
-                        tint = Color(0xFFFF8A80),
-                        modifier = Modifier.size(12.dp)
+                        tint = EuthopiarColors.DestructiveText,
+                        modifier = Modifier.size(Dimens.iconXS)
                     )
                     Text(
                         text = "Failed",
-                        style = TextStyle(
-                            fontFamily = AppFontFamily,
-                            fontSize = 11.sp,
+                        maxLines = 1,
+                        style = AppTypography.labelSmall.copy(
                             fontWeight = FontWeight.Medium,
-                            color = Color(0xFFFF8A80)
+                            color = EuthopiarColors.DestructiveText
                         )
                     )
                 }
@@ -964,9 +952,8 @@ private fun BatchEpisodeCheckRow(
             isWatched -> {
                 Text(
                     text = "Watched",
-                    style = TextStyle(
-                        fontFamily = AppFontFamily,
-                        fontSize = 11.sp,
+                    maxLines = 1,
+                    style = AppTypography.labelSmall.copy(
                         fontWeight = FontWeight.Normal,
                         color = EuthopiarGlassTokens.TextWhite54
                     )

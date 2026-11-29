@@ -27,16 +27,20 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import com.euthopiar.ui.settings.components.settingsPressable
 import com.euthopiar.ui.theme.Dimens
+import com.euthopiar.ui.theme.EuthopiarColors
 import com.euthopiar.ui.theme.EuthopiarGlassTokens
+import com.euthopiar.ui.theme.EuthopiarMotionTokens
 import com.euthopiar.ui.theme.LocalAmoledMode
 import com.euthopiar.ui.theme.LocalReduceMotion
+import com.euthopiar.ui.theme.Motion
+import com.euthopiar.ui.theme.ShapeFull
+import com.euthopiar.ui.theme.ShapeS
 import com.euthopiar.ui.theme.adaptiveHorizontalSafePadding
+import com.euthopiar.ui.theme.euthopiarGlassCard
+import com.euthopiar.ui.theme.pressable
 import com.euthopiar.ui.theme.rememberWindowDimensions
 import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.HazeTint
-import dev.chrisbanes.haze.hazeEffect
 import kotlinx.coroutines.launch
 
 /**
@@ -66,7 +70,7 @@ fun NoStreamingEngineDialog(
         } else {
             dialogProgress.animateTo(
                 targetValue = 1f,
-                animationSpec = spring(dampingRatio = 0.78f, stiffness = 550f)
+                animationSpec = EuthopiarMotionTokens.SpringDialogScale
             )
         }
     }
@@ -80,7 +84,7 @@ fun NoStreamingEngineDialog(
                 } else {
                     dialogProgress.animateTo(
                         targetValue = 0f,
-                        animationSpec = tween(durationMillis = 180)
+                        animationSpec = tween(durationMillis = Motion.DurationExit, easing = Motion.EaseOutQuint)
                     )
                     onDismiss()
                 }
@@ -92,13 +96,11 @@ fun NoStreamingEngineDialog(
 
     val animValue = dialogProgress.value
     val scrimAlpha = if (reduceMotion) EuthopiarGlassTokens.ScrimAlpha else (EuthopiarGlassTokens.ScrimAlpha * animValue).coerceIn(0f, EuthopiarGlassTokens.ScrimAlpha)
-    val cardScale = if (reduceMotion) 1f else 0.94f + 0.06f * animValue
-    val cardTranslationY = if (reduceMotion) 0f else (1f - animValue) * 30f
+    val cardScale = if (reduceMotion) 1f else EuthopiarMotionTokens.DialogInitialScale + (1f - EuthopiarMotionTokens.DialogInitialScale) * animValue
+    val cardTranslationY = if (reduceMotion) 0f else (1f - animValue) * 24f
     val cardAlpha = if (reduceMotion) 1f else animValue.coerceIn(0f, 1f)
 
     val cardShape = RoundedCornerShape(EuthopiarGlassTokens.RadiusDialog)
-    val cardFill = EuthopiarGlassTokens.cardFill(isAmoled)
-    val fallbackColor = EuthopiarGlassTokens.fallbackFill(isAmoled)
 
     Box(
         modifier = modifier
@@ -122,8 +124,8 @@ fun NoStreamingEngineDialog(
         val windowDims = rememberWindowDimensions()
         Box(
             modifier = Modifier
-                .adaptiveHorizontalSafePadding(baseStart = 24.dp, baseEnd = 24.dp, includeRailClearance = false)
-                .widthIn(max = 390.dp)
+                .adaptiveHorizontalSafePadding(baseStart = Dimens.spacing24, baseEnd = Dimens.spacing24, includeRailClearance = false)
+                .widthIn(max = Dimens.maxDialogWidth)
                 .fillMaxWidth()
                 .heightIn(max = windowDims.dialogMaxHeight())
                 .graphicsLayer {
@@ -137,86 +139,62 @@ fun NoStreamingEngineDialog(
                     indication = null,
                     onClick = { /* prevent dismiss on card click */ }
                 )
-                .clip(cardShape)
-                .then(
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && hazeState != null) {
-                        Modifier.hazeEffect(state = hazeState) {
-                            blurRadius = EuthopiarGlassTokens.BlurRadius
-                            tints = listOf(HazeTint(cardFill))
-                            fallbackTint = HazeTint(fallbackColor)
-                        }
-                    } else {
-                        Modifier.background(fallbackColor)
-                    }
-                )
-                .border(
-                    width = EuthopiarGlassTokens.HairlineWidth,
-                    color = EuthopiarGlassTokens.HairlineBorder,
-                    shape = cardShape
+                .euthopiarGlassCard(
+                    shape = cardShape,
+                    hazeState = hazeState,
+                    isAmoled = isAmoled,
+                    useSpecularBrush = true
                 )
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 24.dp, vertical = 24.dp),
+                    .padding(horizontal = Dimens.spacing24, vertical = Dimens.spacing24),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                // Frosted Glass Icon Tile
-                Box(
-                    modifier = Modifier
-                        .size(56.dp)
-                        .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.08f))
-                        .border(
-                            width = EuthopiarGlassTokens.HairlineWidth,
-                            color = EuthopiarGlassTokens.HairlineBorder,
-                            shape = CircleShape
-                        ),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Extension,
-                        contentDescription = null,
-                        tint = Color.White,
-                        modifier = Modifier.size(28.dp)
-                    )
-                }
+                Icon(
+                    imageVector = Icons.Outlined.Extension,
+                    contentDescription = null,
+                    tint = EuthopiarColors.TextWhite88,
+                    modifier = Modifier.size(Dimens.iconXL)
+                )
 
-                Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(Dimens.spacing16))
 
                 // Title
                 Text(
-                    text = "Streaming Engine Needed",
+                    text = "Streaming provider needed",
                     style = EuthopiarGlassTokens.HeaderTitle,
                     textAlign = TextAlign.Center
                 )
 
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(Dimens.spacing8))
 
-                // Subtitle / Description
+                // Concise body copy
                 Text(
-                    text = "Movies and series require a streaming provider plugin from the repository section to play. Let's add your first repository so you can stream seamlessly!",
+                    text = "Install a streaming provider plugin from a repository to play movies and series.",
                     style = EuthopiarGlassTokens.BodyText,
                     textAlign = TextAlign.Center
                 )
 
-                Spacer(modifier = Modifier.height(24.dp))
+                Spacer(modifier = Modifier.height(Dimens.spacing24))
 
                 // Pinned Actions
                 Column(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    verticalArrangement = Arrangement.spacedBy(Dimens.spacing8)
                 ) {
                     // Primary 48dp Solid White Pill
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(48.dp)
-                            .clip(CircleShape)
+                            .height(Dimens.buttonHeight)
+                            .clip(ShapeFull)
                             .background(Color.White)
-                            .settingsPressable(
+                            .pressable(
+                                onClickLabel = "Set up plugins",
                                 onClick = {
                                     dismissWithAnim()
                                     onNavigateToPlugins()
@@ -225,21 +203,25 @@ fun NoStreamingEngineDialog(
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = "Set Up Plugins & Scrapers",
+                            text = "Set up plugins",
                             style = EuthopiarGlassTokens.PrimaryButtonText
                         )
                     }
 
-                    // Secondary Quiet Text Action
+                    // Secondary Quiet Text Action (>=48dp touch height)
                     Box(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .settingsPressable(onClick = dismissWithAnim)
-                            .padding(horizontal = 16.dp, vertical = 6.dp),
+                            .heightIn(min = Dimens.minTouchTarget)
+                            .clip(ShapeS)
+                            .pressable(
+                                onClickLabel = "Maybe later",
+                                onClick = dismissWithAnim
+                            )
+                            .padding(horizontal = Dimens.spacing16),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = "Maybe Later",
+                            text = "Maybe later",
                             style = EuthopiarGlassTokens.SecondaryButtonText
                         )
                     }

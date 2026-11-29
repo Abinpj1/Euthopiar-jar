@@ -1,6 +1,7 @@
 package com.euthopiar.ui.onboarding
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -8,12 +9,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material3.Icon
@@ -25,19 +26,24 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import com.euthopiar.ui.theme.AppFontFamily
+import com.euthopiar.ui.theme.AppTypography
+import com.euthopiar.ui.theme.Dimens
+import com.euthopiar.ui.theme.EuthopiarColors
+import com.euthopiar.ui.theme.LocalReduceMotion
+import com.euthopiar.ui.theme.Motion
+import com.euthopiar.ui.theme.ShapeCard
 import com.euthopiar.ui.theme.TextPrimary
 import com.euthopiar.ui.theme.TextSecondary
 import com.euthopiar.ui.theme.pressable
 
 /**
  * Restyled monochrome glass choice card (kept for backward compatibility).
- * Pure monochrome, zero red.
+ * Pure monochrome, concentric 4dp-grid spacing, and [LocalReduceMotion] compliance.
  */
 @Composable
 fun OnboardingChoiceCard(
@@ -49,22 +55,24 @@ fun OnboardingChoiceCard(
     modifier: Modifier = Modifier,
 ) {
     val haptic = LocalHapticFeedback.current
-    val shape = RoundedCornerShape(14.dp)
+    val reduceMotion = LocalReduceMotion.current
+    val shape = ShapeCard
 
     val animatedBgColor by animateColorAsState(
-        targetValue = if (isSelected) Color.White.copy(alpha = 0.12f) else OnboardingTokens.GlassFill,
-        animationSpec = tween(150),
+        targetValue = if (isSelected) EuthopiarColors.SurfacePressed else OnboardingTokens.GlassFill,
+        animationSpec = if (reduceMotion) snap() else tween(Motion.DurationExit, easing = Motion.EaseOutQuint),
         label = "choiceCardBg",
     )
 
-    val borderColor = if (isSelected) Color.White.copy(alpha = 0.40f) else OnboardingTokens.GlassHairlineBorder
+    val borderColor = if (isSelected) Color.White.copy(alpha = 0.40f) else EuthopiarColors.HairlineBorder
 
     Row(
         modifier = modifier
             .fillMaxWidth()
+            .defaultMinSize(minHeight = Dimens.minTouchTarget)
             .clip(shape)
             .background(animatedBgColor)
-            .border(width = OnboardingTokens.HairlineWidth, color = borderColor, shape = shape)
+            .border(width = Dimens.HairlineWidth, color = borderColor, shape = shape)
             .pressable(
                 scaleDown = 0.98f,
                 onClick = {
@@ -72,47 +80,44 @@ fun OnboardingChoiceCard(
                     onClick()
                 },
             )
-            .padding(horizontal = 16.dp, vertical = 14.dp),
+            .padding(horizontal = Dimens.spacing16, vertical = Dimens.spacing12),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(
-            modifier = Modifier
-                .size(40.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .background(if (isSelected) Color.White else Color.White.copy(alpha = 0.07f)),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = if (isSelected) OnboardingTokens.TextDarkButton else Color.White,
-                modifier = Modifier.size(20.dp),
-            )
-        }
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = if (isSelected) TextPrimary else EuthopiarColors.TextWhite72,
+            modifier = Modifier.size(Dimens.iconM),
+        )
 
-        Spacer(modifier = Modifier.width(14.dp))
+        Spacer(modifier = Modifier.width(Dimens.spacing12))
 
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,
-                fontFamily = AppFontFamily,
-                fontWeight = FontWeight.Medium,
-                fontSize = 15.sp,
-                color = TextPrimary,
+                style = AppTypography.bodyLarge.copy(
+                    fontWeight = FontWeight.Medium,
+                    color = TextPrimary,
+                ),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
             Text(
                 text = subtitle,
-                fontFamily = AppFontFamily,
-                fontWeight = FontWeight.Normal,
-                fontSize = 12.sp,
-                color = TextSecondary,
+                style = AppTypography.bodySmall.copy(
+                    fontWeight = FontWeight.Normal,
+                    color = TextSecondary,
+                ),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
             )
         }
 
         if (isSelected) {
+            Spacer(modifier = Modifier.width(Dimens.spacing12))
             Box(
                 modifier = Modifier
-                    .size(22.dp)
+                    .size(20.dp)
                     .clip(CircleShape)
                     .background(Color.White),
                 contentAlignment = Alignment.Center,
@@ -120,8 +125,8 @@ fun OnboardingChoiceCard(
                 Icon(
                     imageVector = Icons.Outlined.Check,
                     contentDescription = null,
-                    tint = OnboardingTokens.TextDarkButton,
-                    modifier = Modifier.size(14.dp),
+                    tint = EuthopiarColors.TextDark,
+                    modifier = Modifier.size(Dimens.iconXS),
                 )
             }
         }

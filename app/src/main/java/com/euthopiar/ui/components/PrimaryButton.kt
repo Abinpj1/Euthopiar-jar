@@ -18,19 +18,19 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.euthopiar.ui.theme.Accent
 import com.euthopiar.ui.theme.AppTypography
 import com.euthopiar.ui.theme.Background
 import com.euthopiar.ui.theme.Dimens
+import com.euthopiar.ui.theme.EuthopiarColors
 import com.euthopiar.ui.theme.EuthopiarMotionTokens
 import com.euthopiar.ui.theme.ShapeFull
 import com.euthopiar.ui.theme.TextPrimary
-import com.euthopiar.ui.theme.playButtonSpringPress
 import com.euthopiar.ui.theme.pressable
-
-import androidx.compose.ui.unit.TextUnit
-import androidx.compose.ui.unit.sp
 
 /**
  * Flagship Primary Action Button (e.g. "Play", "Watch Now").
@@ -45,34 +45,32 @@ fun PrimaryButton(
     isAccentRed: Boolean = false,
     enabled: Boolean = true,
     isFaded: Boolean = false,
-    iconSize: androidx.compose.ui.unit.Dp = 20.dp,
+    iconSize: Dp = Dimens.iconM,
     fontSize: TextUnit = 14.sp,
     fontWeight: FontWeight = FontWeight.Bold,
 ) {
     val backgroundColor = when {
-        isFaded -> androidx.compose.ui.graphics.Color.White.copy(alpha = 0.38f)
+        isFaded -> Color.White.copy(alpha = 0.38f)
         isAccentRed -> Accent
         else -> TextPrimary
     }
     val contentColor = when {
-        isFaded -> androidx.compose.ui.graphics.Color.White.copy(alpha = 0.85f)
+        isFaded -> EuthopiarColors.TextWhite88
         isAccentRed -> TextPrimary
         else -> Background
     }
     val borderModifier = if (isFaded) {
-        Modifier.border(0.5.dp, androidx.compose.ui.graphics.Color.White.copy(alpha = 0.18f), ShapeFull)
+        Modifier.border(Dimens.HairlineWidth, EuthopiarColors.HairlineBorder, ShapeFull)
     } else Modifier
-
-    val interactionModifier = Modifier.pressable(
-        enabled = enabled,
-        scaleDown = EuthopiarMotionTokens.PressScaleLarge,
-        onClickLabel = text,
-        onClick = onClick
-    )
 
     Row(
         modifier = modifier
-            .then(interactionModifier)
+            .pressable(
+                enabled = enabled,
+                scaleDown = EuthopiarMotionTokens.PressScaleLarge,
+                onClickLabel = text,
+                onClick = onClick
+            )
             .height(Dimens.buttonHeight)
             .defaultMinSize(minWidth = 120.dp)
             .clip(ShapeFull)
@@ -100,7 +98,8 @@ fun PrimaryButton(
             color = contentColor,
             maxLines = 1,
             softWrap = false,
-            overflow = TextOverflow.Ellipsis
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false)
         )
     }
 }

@@ -15,6 +15,8 @@ import androidx.compose.ui.graphics.vector.PathBuilder
 import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import com.euthopiar.ui.theme.Dimens
+import com.euthopiar.ui.theme.TextSecondary
 
 /**
  * Custom navbar icons for Euthopiar. 24x24 viewport, rounded 1.75 stroke for the
@@ -212,7 +214,7 @@ object EuthopiarIcons {
 
 // ------------------------------------------------------------------ Preview
 
-@Preview(showBackground = true, backgroundColor = 0xFF0E0F12)
+@Preview(showBackground = true, backgroundColor = 0xFF0B0B0F)
 @Composable
 private fun EuthopiarIconsPreview() {
     val sets = listOf(
@@ -222,9 +224,9 @@ private fun EuthopiarIconsPreview() {
         EuthopiarIcons.Profile,
     )
     Row {
-        sets.forEach { Icon(it.outlined, null, Modifier.padding(12.dp), tint = Color(0xFFB8BCC6)) }
+        sets.forEach { Icon(it.outlined, null, Modifier.padding(Dimens.spacing12), tint = TextSecondary) }
     }
     Row {
-        sets.forEach { Icon(it.filled, null, Modifier.padding(12.dp), tint = Color.White) }
+        sets.forEach { Icon(it.filled, null, Modifier.padding(Dimens.spacing12), tint = Color.White) }
     }
 }

@@ -41,6 +41,7 @@ import com.euthopiar.data.preferences.CardScaleMode
 import com.euthopiar.ui.library.sanitizeTitle
 import com.euthopiar.ui.theme.AppFontFamily
 import com.euthopiar.ui.theme.Dimens
+import com.euthopiar.ui.theme.EuthopiarColors
 import com.euthopiar.ui.theme.SurfaceLow
 import com.euthopiar.ui.theme.TextPrimary
 import com.euthopiar.ui.theme.pressable
@@ -215,7 +216,7 @@ fun MediaCard(
                 .aspectRatio(Dimens.posterAspectRatio)
                 .clip(cardShape)
                 .background(SurfaceLow)
-                .border(0.5.dp, Color.White.copy(alpha = 0.08f), cardShape)
+                .border(Dimens.HairlineWidth, EuthopiarColors.HairlineDividerSubtle, cardShape)
         ) {
             AppAsyncImage(
                 model = item.posterUrl ?: item.backdropUrl,
@@ -230,7 +231,7 @@ fun MediaCard(
                 releaseDate = item.releaseDate,
                 modifier = Modifier
                     .align(Alignment.TopStart)
-                    .padding(9.dp)
+                    .padding(Dimens.spacing8)
             )
         }
 

@@ -1,30 +1,29 @@
 package com.euthopiar.ui.onboarding
 
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.Spring
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Row
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.PagerState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.derivedStateOf
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import com.euthopiar.ui.theme.Dimens
+import com.euthopiar.ui.theme.EuthopiarColors
+import com.euthopiar.ui.theme.EuthopiarMotionTokens
+import com.euthopiar.ui.theme.LocalReduceMotion
 import kotlin.math.abs
 
 /**
- * Page indicator for onboarding flow (kept for backward compatibility).
- * Restyled with pure monochrome white dots, zero red accents.
+ * GPU-drawn page indicator for onboarding flow (zero layout thrashing during pager swipes).
+ * Honors [LocalReduceMotion] and RTL mirroring.
  */
 @Composable
 fun OnboardingJellyIndicator(
@@ -32,44 +31,62 @@ fun OnboardingJellyIndicator(
     pageCount: Int,
     modifier: Modifier = Modifier,
 ) {
-    Row(
-        modifier = modifier,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically,
+    if (pageCount <= 0) return
+
+    val reduceMotion = LocalReduceMotion.current
+    val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+
+    val activeProgress = animateFloatAsState(
+        targetValue = (pagerState.currentPage + pagerState.currentPageOffsetFraction).coerceIn(
+            0f,
+            (pageCount - 1).coerceAtLeast(0).toFloat()
+        ),
+        animationSpec = if (reduceMotion) snap() else EuthopiarMotionTokens.SpringSnappy,
+        label = "jellyIndicatorProgress"
+    )
+
+    val inactiveDotWidth = 6.dp
+    val activeDotWidth = Dimens.spacing24
+    val dotGap = Dimens.spacing8
+    val dotHeight = Dimens.spacing4
+    val totalWidth = activeDotWidth + inactiveDotWidth * (pageCount - 1).coerceAtLeast(0) + dotGap * (pageCount - 1).coerceAtLeast(0)
+
+    Canvas(
+        modifier = modifier
+            .width(totalWidth)
+            .height(dotHeight)
     ) {
-        repeat(pageCount) { index ->
-            val isCurrent = pagerState.currentPage == index
-            val offsetFraction = pagerState.currentPageOffsetFraction
+        val inactiveW = inactiveDotWidth.toPx()
+        val activeW = activeDotWidth.toPx()
+        val gap = dotGap.toPx()
+        val h = size.height
+        val corner = CornerRadius(h / 2f, h / 2f)
 
-            val targetWidth by remember(pagerState.currentPage, offsetFraction) {
-                derivedStateOf {
-                    val distance = abs((pagerState.currentPage + offsetFraction) - index)
-                    when {
-                        distance < 0.25f -> 24.dp
-                        distance < 0.65f -> 16.dp
-                        else -> 6.dp
-                    }
-                }
-            }
+        val currentPos = if (reduceMotion) {
+            pagerState.currentPage.toFloat()
+        } else {
+            activeProgress.value
+        }
 
-            val animatedWidth by animateDpAsState(
-                targetValue = targetWidth,
-                animationSpec = spring(
-                    dampingRatio = Spring.DampingRatioMediumBouncy,
-                    stiffness = Spring.StiffnessLow,
-                ),
-                label = "jellyDotWidth_$index",
+        // Compute dynamic widths purely in draw phase (sum always equals totalWidth)
+        val weights = FloatArray(pageCount) { idx ->
+            val dist = abs(currentPos - idx).coerceIn(0f, 1f)
+            1f - dist
+        }
+        val extraW = activeW - inactiveW
+        var cursorX = if (isRtl) size.width else 0f
+
+        for (i in 0 until pageCount) {
+            val w = inactiveW + extraW * weights[i]
+            val left = if (isRtl) cursorX - w else cursorX
+            val alpha = 0.22f + (0.68f * weights[i])
+            drawRoundRect(
+                color = if (weights[i] > 0.5f) EuthopiarColors.TextWhite88.copy(alpha = alpha) else Color.White.copy(alpha = alpha),
+                topLeft = Offset(left, 0f),
+                size = Size(w, h),
+                cornerRadius = corner
             )
-
-            val dotColor = if (isCurrent) Color.White.copy(alpha = 0.90f) else Color.White.copy(alpha = 0.22f)
-
-            Box(
-                modifier = Modifier
-                    .height(4.dp)
-                    .width(animatedWidth)
-                    .clip(CircleShape)
-                    .background(dotColor),
-            )
+            cursorX = if (isRtl) left - gap else left + w + gap
         }
     }
 }

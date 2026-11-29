@@ -3,6 +3,8 @@ package com.euthopiar.ui.settings.pages
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ChevronRight
@@ -16,10 +18,9 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.euthopiar.data.preferences.PreferencesRepository
 import com.euthopiar.data.update.AppUpdateConfig
 import com.euthopiar.data.update.AppUpdateManager
@@ -27,12 +28,16 @@ import com.euthopiar.data.update.ReleaseInfo
 import com.euthopiar.data.update.UpdateCheckState
 import com.euthopiar.ui.components.UpdateInfoDialog
 import com.euthopiar.ui.settings.components.*
-import com.euthopiar.ui.theme.AppFontFamily
+import com.euthopiar.ui.theme.AppTypography
+import com.euthopiar.ui.theme.Dimens
+import com.euthopiar.ui.theme.EuthopiarColors
+import com.euthopiar.ui.theme.tabularNumbers
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun UpdateSettingsPage(
     onBack: () -> Unit,
@@ -146,7 +151,7 @@ fun UpdateSettingsPage(
 
                 // Dynamic Status Column
                 Column(
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalArrangement = Arrangement.spacedBy(Dimens.spacing4),
                     modifier = Modifier.weight(1f)
                 ) {
                     val statusHeadline = when (val state = updateState) {
@@ -157,37 +162,33 @@ fun UpdateSettingsPage(
                         is UpdateCheckState.Idle -> "Current Version: v$currentVersion"
                     }
 
+                    val errorMessage = (updateState as? UpdateCheckState.Error)?.message
+
                     Text(
                         text = statusHeadline,
-                        style = TextStyle(
-                            fontFamily = AppFontFamily,
+                        style = AppTypography.titleMedium.copy(
                             fontWeight = FontWeight.Medium,
-                            fontSize = 18.sp,
-                            lineHeight = 22.sp,
-                            letterSpacing = 0.sp,
-                            color = Color.White
-                        )
+                            color = if (errorMessage != null) EuthopiarColors.DestructiveText else EuthopiarColors.TextWhite96
+                        ).tabularNumbers()
                     )
 
                     Text(
-                        text = "Installed: v$currentVersion · Last checked: $formattedLastCheckTime",
-                        style = TextStyle(
-                            fontFamily = AppFontFamily,
-                            fontWeight = FontWeight.Normal,
-                            fontSize = 12.sp,
-                            lineHeight = 16.sp,
-                            color = SettingsTokens.TextWhite54
-                        )
+                        text = errorMessage ?: "Installed v$currentVersion — Checked $formattedLastCheckTime",
+                        style = AppTypography.bodySmall.copy(
+                            color = if (errorMessage != null) EuthopiarColors.DestructiveText.copy(alpha = 0.85f) else EuthopiarColors.TextWhite54
+                        ).tabularNumbers(),
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(Dimens.spacing12))
 
-            // Metadata Chips Row
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
+            // Metadata Chips Row (wraps cleanly on narrow screens)
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(Dimens.spacing8),
+                verticalArrangement = Arrangement.spacedBy(Dimens.spacing8)
             ) {
                 SettingsMetadataChip(
                     text = "v$currentVersion",
@@ -203,16 +204,20 @@ fun UpdateSettingsPage(
                 )
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(Dimens.spacing16))
 
             // Action Buttons Row inside the Hero Block
             Row(
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(Dimens.spacing12),
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.fillMaxWidth()
             ) {
                 SettingsPillButton(
-                    text = if (isChecking) "Checking..." else "Check for Updates",
+                    text = when {
+                        isChecking -> "Checking..."
+                        availableRelease != null -> "Refresh"
+                        else -> "Check for Updates"
+                    },
                     onClick = {
                         scope.launch {
                             updateManager.checkForUpdates(forceManual = true)
@@ -222,19 +227,19 @@ fun UpdateSettingsPage(
                     isLoading = isChecking,
                     enabled = !isChecking,
                     hazeState = hazeState,
-                    modifier = Modifier.weight(1f)
+                    modifier = if (availableRelease != null) Modifier.weight(0.85f) else Modifier.weight(1f)
                 )
 
                 if (availableRelease != null) {
                     SettingsPillButton(
-                        text = "View & Install v${availableRelease.versionName}",
+                        text = "Install v${availableRelease.versionName}",
                         onClick = {
                             activeDialogRelease = availableRelease
                             showUpdateDialog = true
                         },
                         isSolidWhite = true,
                         hazeState = hazeState,
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.weight(1.15f)
                     )
                 }
             }
@@ -274,7 +279,7 @@ fun UpdateSettingsPage(
         if (displayRelease != null) {
             OpenSettingsRow(
                 title = "Latest GitHub Release",
-                subtitle = "${displayRelease.releaseTitle} (${displayRelease.tagName}) · Published ${displayRelease.publishedAt}",
+                subtitle = "${displayRelease.releaseTitle} (${displayRelease.tagName}) — ${displayRelease.publishedAt}",
                 onClick = {
                     activeDialogRelease = displayRelease
                     showUpdateDialog = true

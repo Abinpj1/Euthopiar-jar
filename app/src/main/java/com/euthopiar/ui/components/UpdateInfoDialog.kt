@@ -1,14 +1,9 @@
 package com.euthopiar.ui.components
 
-import android.os.Build
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -17,8 +12,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LinearProgressIndicator
@@ -34,38 +27,56 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import com.euthopiar.data.update.ApkDownloadState
 import com.euthopiar.data.update.AppUpdateManager
 import com.euthopiar.data.update.ReleaseInfo
 import com.euthopiar.data.update.isRemoteVersionNewer
 import com.euthopiar.ui.navigation.LocalNavbarVisible
-import com.euthopiar.ui.settings.components.SettingsTokens
-import com.euthopiar.ui.settings.components.settingsPressable
-import com.euthopiar.ui.theme.AppFontFamily
+import com.euthopiar.ui.theme.Accent
+import com.euthopiar.ui.theme.AppGlassTypography
+import com.euthopiar.ui.theme.AppTypography
+import com.euthopiar.ui.theme.Dimens
+import com.euthopiar.ui.theme.EuthopiarColors
+import com.euthopiar.ui.theme.EuthopiarGlassTokens
+import com.euthopiar.ui.theme.EuthopiarMotionTokens
+import com.euthopiar.ui.theme.HudExitEasing
 import com.euthopiar.ui.theme.LocalAmoledMode
 import com.euthopiar.ui.theme.LocalReduceMotion
+import com.euthopiar.ui.theme.Motion
+import com.euthopiar.ui.theme.ShapeCard
+import com.euthopiar.ui.theme.ShapeDialog
+import com.euthopiar.ui.theme.ShapeFull
+import com.euthopiar.ui.theme.ShapeS
 import com.euthopiar.ui.theme.adaptiveHorizontalSafePadding
+import com.euthopiar.ui.theme.euthopiarGlassCard
+import com.euthopiar.ui.theme.pressable
 import com.euthopiar.ui.theme.rememberWindowDimensions
+import com.euthopiar.ui.theme.tabularNumbers
 import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.HazeTint
-import dev.chrisbanes.haze.hazeEffect
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.io.File
 import java.util.Locale
+import kotlin.math.abs
 
 /**
  * Parsed node representation of a release changelog entry.
@@ -226,8 +237,8 @@ private fun ReleasePhotoShowcase(
             modifier = modifier
                 .fillMaxWidth()
                 .height(180.dp)
-                .clip(RoundedCornerShape(16.dp))
-                .border(SettingsTokens.HairlineWidth, Color.White.copy(alpha = 0.16f), RoundedCornerShape(16.dp))
+                .clip(ShapeCard)
+                .border(Dimens.HairlineWidth, EuthopiarColors.HairlineBorder, ShapeCard)
         ) {
             AppAsyncImage(
                 model = photos.first(),
@@ -239,6 +250,7 @@ private fun ReleasePhotoShowcase(
     } else {
         // 2-Photo Horizontal Pager Carousel
         val pagerState = rememberPagerState(pageCount = { photos.size })
+        val density = LocalDensity.current
         Column(
             modifier = modifier.fillMaxWidth(),
             horizontalAlignment = Alignment.CenterHorizontally
@@ -247,14 +259,14 @@ private fun ReleasePhotoShowcase(
                 state = pagerState,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(175.dp)
+                    .height(176.dp)
             ) { page ->
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(horizontal = 2.dp)
-                        .clip(RoundedCornerShape(16.dp))
-                        .border(SettingsTokens.HairlineWidth, Color.White.copy(alpha = 0.16f), RoundedCornerShape(16.dp))
+                        .padding(horizontal = Dimens.spacing2)
+                        .clip(ShapeCard)
+                        .border(Dimens.HairlineWidth, EuthopiarColors.HairlineBorder, ShapeCard)
                 ) {
                     AppAsyncImage(
                         model = photos[page],
@@ -265,27 +277,41 @@ private fun ReleasePhotoShowcase(
                 }
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(Dimens.spacing12))
 
-            // Animated dot indicator pills
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically
+            // GPU Canvas pager dot indicator pills (zero per-frame relayout)
+            val gapPx = with(density) { Dimens.spacing8.toPx() }
+            val dotHeightPx = with(density) { 4.dp.toPx() }
+            val activeWidthPx = with(density) { Dimens.spacing20.toPx() }
+            val inactiveWidthPx = with(density) { 4.dp.toPx() }
+            val cornerRadius = CornerRadius(dotHeightPx / 2f, dotHeightPx / 2f)
+
+            Canvas(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(4.dp)
             ) {
-                photos.indices.forEach { index ->
-                    val isSelected = pagerState.currentPage == index
-                    val dotWidth by animateDpAsState(
-                        targetValue = if (isSelected) 18.dp else 5.dp,
-                        animationSpec = spring(dampingRatio = 0.76f, stiffness = 650f),
-                        label = "dotWidth"
+                val count = photos.size
+                val continuousPage = (pagerState.currentPage + pagerState.currentPageOffsetFraction)
+                    .coerceIn(0f, (count - 1).toFloat())
+                var totalWidthPx = (count - 1) * gapPx
+                val widths = FloatArray(count)
+                val alphas = FloatArray(count)
+                for (i in 0 until count) {
+                    val sel = (1f - abs(i - continuousPage)).coerceIn(0f, 1f)
+                    widths[i] = inactiveWidthPx + (activeWidthPx - inactiveWidthPx) * sel
+                    alphas[i] = 0.28f + (1f - 0.28f) * sel
+                    totalWidthPx += widths[i]
+                }
+                var startX = (size.width - totalWidthPx) / 2f
+                for (i in 0 until count) {
+                    drawRoundRect(
+                        color = Color.White.copy(alpha = alphas[i]),
+                        topLeft = Offset(startX, 0f),
+                        size = Size(widths[i], dotHeightPx),
+                        cornerRadius = cornerRadius
                     )
-                    Box(
-                        modifier = Modifier
-                            .height(5.dp)
-                            .width(dotWidth)
-                            .clip(CircleShape)
-                            .background(if (isSelected) Color.White else Color.White.copy(alpha = 0.28f))
-                    )
+                    startX += widths[i] + gapPx
                 }
             }
         }
@@ -294,12 +320,6 @@ private fun ReleasePhotoShowcase(
 
 /**
  * Modern Software Update Popup Dialog.
- *
- * Designed in deep accordance with the 3 core principles:
- * - Taste: Luxury frosted glassmorphism card, subtle hairline border, no nested inner boxes, clean typography.
- * - Emil Kowalski: Fluid scrollable changelog with pinned bottom action dock over an upward gradient fade,
- *   organic spring physics on entry/exit, tactile press responses.
- * - Impeccable: Bold feature lead-ins, distinct section hierarchy, seamless 1-2 photo showcase, and high legibility.
  */
 @Composable
 fun UpdateInfoDialog(
@@ -314,8 +334,8 @@ fun UpdateInfoDialog(
     hazeState: HazeState? = null
 ) {
     val context = LocalContext.current
-    val updateManager = remember(context) { AppUpdateManager.getInstance(context) }
     val scrollState = rememberScrollState()
+    val primaryFocusRequester = remember { FocusRequester() }
     val isNewerUpdate = remember(currentVersion, release.tagName) {
         isRemoteVersionNewer(currentVersion, release.tagName)
     }
@@ -326,7 +346,6 @@ fun UpdateInfoDialog(
         } else null
     }
 
-    // Parsed changelog structure with photos and formatted bullet nodes
     val parsedChangelog = remember(release.changelog) {
         parseReleaseChangelog(release.changelog)
     }
@@ -334,6 +353,7 @@ fun UpdateInfoDialog(
     val coroutineScope = rememberCoroutineScope()
     val reduceMotion = LocalReduceMotion.current
     val isAmoled = LocalAmoledMode.current
+    val windowDimensions = rememberWindowDimensions()
     val navbarVisible = LocalNavbarVisible.current
 
     DisposableEffect(Unit) {
@@ -343,7 +363,7 @@ fun UpdateInfoDialog(
         }
     }
 
-    val dialogProgress = remember { Animatable(0f) }
+    val dialogProgress = remember { Animatable(if (reduceMotion) 1f else 0f) }
     var isDismissing by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
@@ -352,9 +372,13 @@ fun UpdateInfoDialog(
         } else {
             dialogProgress.animateTo(
                 targetValue = 1f,
-                animationSpec = spring(dampingRatio = 0.78f, stiffness = 550f)
+                animationSpec = EuthopiarMotionTokens.SpringDialogScale
             )
         }
+        delay(60L)
+        try {
+            primaryFocusRequester.requestFocus()
+        } catch (_: Exception) {}
     }
 
     val dismissWithAnim: () -> Unit = {
@@ -366,7 +390,7 @@ fun UpdateInfoDialog(
                 } else {
                     dialogProgress.animateTo(
                         targetValue = 0f,
-                        animationSpec = tween(durationMillis = 180)
+                        animationSpec = tween(durationMillis = Motion.DurationExit, easing = HudExitEasing)
                     )
                     onDismiss()
                 }
@@ -377,16 +401,12 @@ fun UpdateInfoDialog(
     BackHandler { dismissWithAnim() }
 
     val animValue = dialogProgress.value
-    val scrimAlpha = if (reduceMotion) 0.65f else (0.65f * animValue).coerceIn(0f, 0.65f)
-    val cardScale = if (reduceMotion) 1f else 0.94f + 0.06f * animValue
-    val cardTranslationY = if (reduceMotion) 0f else (1f - animValue) * 30f
+    val scrimAlpha = if (reduceMotion) EuthopiarGlassTokens.ScrimAlpha else (EuthopiarGlassTokens.ScrimAlpha * animValue).coerceIn(0f, EuthopiarGlassTokens.ScrimAlpha)
+    val cardScale = if (reduceMotion) 1f else EuthopiarMotionTokens.DialogInitialScale + (1f - EuthopiarMotionTokens.DialogInitialScale) * animValue
+    val cardTranslationY = if (reduceMotion) 0f else (1f - animValue) * 24f
     val cardAlpha = if (reduceMotion) 1f else animValue.coerceIn(0f, 1f)
 
-    val cardShape = RoundedCornerShape(28.dp)
-    val uiBlurEnabled = com.euthopiar.ui.theme.LocalUiBlurEnabled.current
-    val cardFill = com.euthopiar.ui.theme.EuthopiarGlassTokens.cardFill(isAmoled)
-    val fallbackColor = com.euthopiar.ui.theme.EuthopiarGlassTokens.fallbackFill(isAmoled)
-
+    val cardFill = EuthopiarGlassTokens.cardFill(isAmoled)
     val isDownloading = downloadState is ApkDownloadState.Downloading
     val isReadyToInstall = downloadState is ApkDownloadState.ReadyToInstall
 
@@ -417,34 +437,22 @@ fun UpdateInfoDialog(
                     translationY = cardTranslationY
                     alpha = cardAlpha
                 }
-                .adaptiveHorizontalSafePadding(baseStart = 20.dp, baseEnd = 20.dp, includeRailClearance = false)
-                .widthIn(max = if (rememberWindowDimensions().isWideViewport) 520.dp else 400.dp)
+                .adaptiveHorizontalSafePadding(baseStart = Dimens.spacing20, baseEnd = Dimens.spacing20, includeRailClearance = false)
+                .widthIn(max = if (windowDimensions.isWideViewport) 520.dp else 400.dp)
                 .fillMaxWidth()
-                .fillMaxHeight(if (rememberWindowDimensions().isCompactHeight) 0.90f else 0.80f)
+                .fillMaxHeight(if (windowDimensions.isCompactHeight) 0.90f else 0.80f)
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
                     onClick = { /* prevent modal dismiss on card click */ }
                 )
-                .clip(cardShape)
-                .then(
-                    if (uiBlurEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && hazeState != null) {
-                        Modifier.hazeEffect(state = hazeState) {
-                            blurRadius = 24.dp
-                            tints = listOf(HazeTint(cardFill))
-                            fallbackTint = HazeTint(fallbackColor)
-                        }
-                    } else {
-                        Modifier.background(fallbackColor)
-                    }
-                )
-                .border(
-                    width = 0.5.dp,
-                    color = Color.White.copy(alpha = 0.16f),
-                    shape = cardShape
+                .euthopiarGlassCard(
+                    shape = ShapeDialog,
+                    hazeState = hazeState,
+                    isAmoled = isAmoled,
+                    useSpecularBrush = true
                 )
         ) {
-            // Main Content Area: Header + Scrollable Changelog
             Column(
                 modifier = Modifier.fillMaxSize()
             ) {
@@ -452,22 +460,18 @@ fun UpdateInfoDialog(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 24.dp, vertical = 20.dp),
+                        .padding(horizontal = Dimens.spacing24, vertical = Dimens.spacing20),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Text(
                         text = "Software Update",
-                        style = TextStyle(
-                            fontFamily = AppFontFamily,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 20.sp,
-                            lineHeight = 24.sp,
-                            color = SettingsTokens.TextWhite96
-                        ),
-                        textAlign = TextAlign.Center
+                        style = AppGlassTypography.sheetTitle,
+                        textAlign = TextAlign.Center,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
                     )
 
-                    Spacer(modifier = Modifier.height(4.dp))
+                    Spacer(modifier = Modifier.height(Dimens.spacing4))
 
                     val subtitleText = buildString {
                         if (isNewerUpdate) {
@@ -482,14 +486,10 @@ fun UpdateInfoDialog(
 
                     Text(
                         text = subtitleText,
-                        style = TextStyle(
-                            fontFamily = AppFontFamily,
-                            fontWeight = FontWeight.Normal,
-                            fontSize = 13.sp,
-                            lineHeight = 17.sp,
-                            color = SettingsTokens.TextWhite54
-                        ),
-                        textAlign = TextAlign.Center
+                        style = AppGlassTypography.sheetSubtitle.tabularNumbers(),
+                        textAlign = TextAlign.Center,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
 
@@ -497,8 +497,8 @@ fun UpdateInfoDialog(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(SettingsTokens.HairlineWidth)
-                        .background(Color.White.copy(alpha = 0.10f))
+                        .height(Dimens.HairlineWidth)
+                        .background(EuthopiarColors.HairlineDivider)
                 )
 
                 // Scrollable Changelog Body
@@ -507,55 +507,44 @@ fun UpdateInfoDialog(
                         .fillMaxWidth()
                         .weight(1f)
                         .verticalScroll(scrollState)
-                        .padding(horizontal = 24.dp, vertical = 16.dp)
+                        .padding(horizontal = Dimens.spacing24, vertical = Dimens.spacing16)
                 ) {
-                    // Release Photos Showcase (1 or 2 images)
                     if (parsedChangelog.photos.isNotEmpty()) {
                         ReleasePhotoShowcase(
                             photos = parsedChangelog.photos,
-                            modifier = Modifier.padding(bottom = 12.dp)
+                            modifier = Modifier.padding(bottom = Dimens.spacing12)
                         )
                     }
 
-                    // Structured Changelog Items
                     parsedChangelog.nodes.forEach { node ->
                         when (node) {
                             is ChangelogNode.Header -> {
                                 Text(
                                     text = node.title,
-                                    style = TextStyle(
-                                        fontFamily = AppFontFamily,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 16.5.sp,
-                                        lineHeight = 21.sp,
-                                        color = SettingsTokens.TextWhite96
-                                    ),
-                                    modifier = Modifier.padding(top = 16.dp, bottom = 6.dp)
+                                    style = AppGlassTypography.sectionTitle,
+                                    modifier = Modifier.padding(top = Dimens.spacing16, bottom = Dimens.spacing8)
                                 )
                             }
                             is ChangelogNode.FeatureBullet -> {
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(vertical = 4.dp),
+                                        .padding(vertical = Dimens.spacing4),
                                     verticalAlignment = Alignment.Top
                                 ) {
                                     Text(
                                         text = "•",
-                                        style = TextStyle(
-                                            fontFamily = AppFontFamily,
-                                            fontWeight = FontWeight.SemiBold,
-                                            fontSize = 14.sp,
-                                            color = Color.White.copy(alpha = 0.65f)
-                                        ),
-                                        modifier = Modifier.padding(end = 8.dp, top = 1.dp)
+                                        style = AppTypography.bodyMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = EuthopiarColors.TextWhite72,
+                                        modifier = Modifier.padding(end = Dimens.spacing8)
                                     )
                                     val annotated = buildAnnotatedString {
                                         if (!node.title.isNullOrBlank()) {
                                             withStyle(
                                                 SpanStyle(
                                                     fontWeight = FontWeight.SemiBold,
-                                                    color = SettingsTokens.TextWhite96
+                                                    color = EuthopiarColors.TextWhite96
                                                 )
                                             ) {
                                                 append(node.title)
@@ -565,7 +554,7 @@ fun UpdateInfoDialog(
                                         withStyle(
                                             SpanStyle(
                                                 fontWeight = FontWeight.Normal,
-                                                color = SettingsTokens.TextWhite72
+                                                color = EuthopiarColors.TextWhite72
                                             )
                                         ) {
                                             append(node.description)
@@ -573,57 +562,43 @@ fun UpdateInfoDialog(
                                     }
                                     Text(
                                         text = annotated,
-                                        style = TextStyle(
-                                            fontFamily = AppFontFamily,
-                                            fontSize = 13.5.sp,
-                                            lineHeight = 19.sp
-                                        )
+                                        style = AppGlassTypography.body
                                     )
                                 }
                             }
                             is ChangelogNode.Paragraph -> {
                                 Text(
                                     text = node.text,
-                                    style = TextStyle(
-                                        fontFamily = AppFontFamily,
-                                        fontWeight = FontWeight.Normal,
-                                        fontSize = 13.5.sp,
-                                        lineHeight = 19.sp,
-                                        color = SettingsTokens.TextWhite72
-                                    ),
-                                    modifier = Modifier.padding(vertical = 4.dp)
+                                    style = AppGlassTypography.body,
+                                    modifier = Modifier.padding(vertical = Dimens.spacing4)
                                 )
                             }
                         }
                     }
 
                     // Bottom padding spacer so content scrolls completely clear of the floating pinned action dock
-                    Spacer(modifier = Modifier.height(115.dp))
+                    Spacer(modifier = Modifier.height(120.dp))
                 }
             }
 
-            // Pinned Bottom Action Dock over Upward Gradient Mask
+            // Pinned Bottom Action Dock over Subtle Scrim Feather (preserves glass card translucency)
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .align(Alignment.BottomCenter)
                     .background(
                         Brush.verticalGradient(
-                            colors = listOf(
-                                Color.Transparent,
-                                cardFill.copy(alpha = 0.75f),
-                                cardFill.copy(alpha = 0.98f),
-                                cardFill
-                            )
+                            0.0f to Color.Transparent,
+                            0.38f to cardFill.copy(alpha = 0.36f),
+                            1.0f to cardFill.copy(alpha = 0.56f)
                         )
                     )
-                    .padding(horizontal = 24.dp, vertical = 18.dp)
+                    .padding(horizontal = Dimens.spacing24, vertical = Dimens.spacing16)
             ) {
                 Column(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    // Download Progress View (when Downloading)
                     if (downloadState is ApkDownloadState.Downloading) {
                         val percent = (downloadState.progressFraction * 100).toInt()
                         val curMb = downloadState.downloadedBytes / (1024.0 * 1024.0)
@@ -632,28 +607,26 @@ fun UpdateInfoDialog(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(bottom = 6.dp),
+                                .padding(bottom = Dimens.spacing8),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "Downloading APK: $percent%",
-                                style = TextStyle(
-                                    fontFamily = AppFontFamily,
-                                    fontWeight = FontWeight.Medium,
-                                    fontSize = 12.sp,
-                                    color = SettingsTokens.TextWhite82
-                                )
+                                text = "Downloading update: $percent%",
+                                style = AppTypography.labelMedium.tabularNumbers(),
+                                color = EuthopiarColors.TextWhite82,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
                             )
                             if (downloadState.totalBytes > 0L) {
+                                Spacer(modifier = Modifier.width(Dimens.spacing8))
                                 Text(
                                     text = String.format(Locale.US, "%.1f / %.1f MB", curMb, totMb),
-                                    style = TextStyle(
-                                        fontFamily = AppFontFamily,
-                                        fontWeight = FontWeight.Normal,
-                                        fontSize = 11.sp,
-                                        color = SettingsTokens.TextWhite54
-                                    )
+                                    style = AppTypography.labelSmall.tabularNumbers(),
+                                    color = EuthopiarColors.TextWhite54,
+                                    maxLines = 1,
+                                    softWrap = false
                                 )
                             }
                         }
@@ -662,38 +635,46 @@ fun UpdateInfoDialog(
                             progress = { downloadState.progressFraction },
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(4.dp)
-                                .clip(CircleShape),
+                                .height(Dimens.spacing4)
+                                .clip(ShapeFull),
                             color = Color.White,
-                            trackColor = Color.White.copy(alpha = 0.14f)
+                            trackColor = EuthopiarColors.SurfaceSelected
                         )
 
-                        Spacer(modifier = Modifier.height(12.dp))
+                        Spacer(modifier = Modifier.height(Dimens.spacing12))
                     }
 
-                    // Download Error Notice (when Error)
                     if (downloadState is ApkDownloadState.Error) {
                         Text(
                             text = "Download issue: ${downloadState.message}",
-                            style = TextStyle(
-                                fontFamily = AppFontFamily,
-                                fontWeight = FontWeight.Normal,
-                                fontSize = 11.5.sp,
-                                color = Color(0xFFFF6B6B)
-                            ),
-                            modifier = Modifier.padding(bottom = 8.dp)
+                            style = AppGlassTypography.caption,
+                            color = EuthopiarColors.DestructiveText,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(bottom = Dimens.spacing8)
                         )
                     }
 
                     // Primary Action Button: 48dp Solid White Pill
+                    val primaryText = when {
+                        isDownloading -> "Downloading update"
+                        isReadyToInstall -> "Install Update"
+                        release.apkDownloadUrl != null && isNewerUpdate -> "Download Now"
+                        release.apkDownloadUrl != null -> "Download APK"
+                        else -> "View on GitHub"
+                    }
+
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(48.dp)
-                            .clip(CircleShape)
+                            .height(Dimens.buttonHeight)
+                            .clip(ShapeFull)
                             .background(if (isDownloading) Color.White.copy(alpha = 0.50f) else Color.White)
-                            .settingsPressable(
+                            .focusRequester(primaryFocusRequester)
+                            .pressable(
                                 enabled = !isDownloading,
+                                scaleDown = 0.98f,
+                                onClickLabel = primaryText,
                                 onClick = {
                                     if (isReadyToInstall) {
                                         onTriggerInstall((downloadState as ApkDownloadState.ReadyToInstall).apkFile, release.htmlUrl)
@@ -701,7 +682,14 @@ fun UpdateInfoDialog(
                                         onDownloadAndInstall(release)
                                     }
                                 }
-                            ),
+                            )
+                            .tvFocusable(
+                                shape = ShapeFull,
+                                focusedScale = 1.02f,
+                                focusedBorderColor = Accent,
+                                enabled = !isDownloading
+                            )
+                            .padding(horizontal = Dimens.spacing16),
                         contentAlignment = Alignment.Center
                     ) {
                         Row(
@@ -710,92 +698,83 @@ fun UpdateInfoDialog(
                         ) {
                             if (isDownloading) {
                                 CircularProgressIndicator(
-                                    modifier = Modifier.size(16.dp),
-                                    color = SettingsTokens.TextDark,
+                                    modifier = Modifier.size(Dimens.iconS),
+                                    color = EuthopiarColors.TextDark,
                                     strokeWidth = 2.dp
                                 )
-                                Spacer(modifier = Modifier.width(10.dp))
-                                Text(
-                                    text = "Downloading Update...",
-                                    style = TextStyle(
-                                        fontFamily = AppFontFamily,
-                                        fontWeight = FontWeight.SemiBold,
-                                        fontSize = 14.5.sp,
-                                        color = SettingsTokens.TextDark
-                                    )
-                                )
-                            } else {
-                                val primaryText = when {
-                                    isReadyToInstall -> "Install Update"
-                                    release.apkDownloadUrl != null && isNewerUpdate -> "Download Now"
-                                    release.apkDownloadUrl != null -> "Download APK"
-                                    else -> "View on GitHub"
-                                }
-                                Text(
-                                    text = primaryText,
-                                    style = TextStyle(
-                                        fontFamily = AppFontFamily,
-                                        fontWeight = FontWeight.SemiBold,
-                                        fontSize = 14.5.sp,
-                                        color = SettingsTokens.TextDark
-                                    )
-                                )
+                                Spacer(modifier = Modifier.width(Dimens.spacing8))
                             }
+                            Text(
+                                text = primaryText,
+                                style = AppGlassTypography.primaryButton,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(6.dp))
+                    Spacer(modifier = Modifier.height(Dimens.spacing4))
 
-                    // Secondary Quiet Text Button: Remind Me Later
+                    // Secondary Quiet Text Actions (48dp touch targets)
                     Row(
                         horizontalArrangement = Arrangement.Center,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Box(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .settingsPressable(onClick = dismissWithAnim)
-                                .padding(horizontal = 16.dp, vertical = 6.dp),
+                                .sizeIn(minWidth = Dimens.minTouchTarget, minHeight = Dimens.minTouchTarget)
+                                .clip(ShapeS)
+                                .pressable(
+                                    scaleDown = 0.98f,
+                                    onClickLabel = if (isNewerUpdate) "Remind Me Later" else "Close",
+                                    onClick = dismissWithAnim
+                                )
+                                .tvFocusable(shape = ShapeS, focusedScale = 1.02f)
+                                .padding(horizontal = Dimens.spacing16, vertical = Dimens.spacing8),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
                                 text = if (isNewerUpdate) "Remind Me Later" else "Close",
-                                style = TextStyle(
-                                    fontFamily = AppFontFamily,
-                                    fontWeight = FontWeight.Medium,
-                                    fontSize = 13.5.sp,
-                                    color = SettingsTokens.TextWhite72
-                                )
+                                style = AppGlassTypography.secondaryButton,
+                                color = EuthopiarColors.TextWhite72,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
 
                         if (isNewerUpdate) {
                             Text(
                                 text = "·",
-                                style = TextStyle(color = SettingsTokens.TextWhite42, fontSize = 13.sp),
-                                modifier = Modifier.padding(horizontal = 2.dp)
+                                style = AppGlassTypography.caption,
+                                color = EuthopiarColors.TextWhite42,
+                                modifier = Modifier.padding(horizontal = Dimens.spacing2)
                             )
 
                             Box(
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .settingsPressable(
+                                    .sizeIn(minWidth = Dimens.minTouchTarget, minHeight = Dimens.minTouchTarget)
+                                    .clip(ShapeS)
+                                    .pressable(
+                                        scaleDown = 0.98f,
+                                        onClickLabel = "Skip Version",
                                         onClick = {
                                             onSkipVersion(release.versionName)
                                             dismissWithAnim()
                                         }
                                     )
-                                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                                    .tvFocusable(shape = ShapeS, focusedScale = 1.02f)
+                                    .padding(horizontal = Dimens.spacing12, vertical = Dimens.spacing8),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
                                     text = "Skip Version",
-                                    style = TextStyle(
-                                        fontFamily = AppFontFamily,
-                                        fontWeight = FontWeight.Normal,
-                                        fontSize = 12.5.sp,
-                                        color = SettingsTokens.TextWhite45
-                                    )
+                                    style = AppGlassTypography.caption,
+                                    color = EuthopiarColors.TextWhite54,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }

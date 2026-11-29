@@ -562,11 +562,11 @@ class HomeViewModel(
                     when {
                         t.contains("trend") -> row.copy(
                             subtitle = row.subtitle ?: "Based on recent views",
-                            eyebrow = row.eyebrow ?: "RIGHT NOW"
+                            eyebrow = row.eyebrow ?: "Right now"
                         )
                         t.contains("popular") -> row.copy(
                             subtitle = row.subtitle ?: "Most watched this week",
-                            eyebrow = row.eyebrow ?: "FEATURED"
+                            eyebrow = row.eyebrow ?: "Featured"
                         )
                         else -> row
                     }

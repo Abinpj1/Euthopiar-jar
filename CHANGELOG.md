@@ -1,3 +1,30 @@
+# Euthopiar Mobile v1.4.0
+
+> Major visual, motion, and playback engine release introducing live AGSL **Liquid Glass**, calibrated **Apple Frosted Haze**, bespoke **12-pair navbar tab transitions**, and upgraded **plugin runtime metadata**.
+
+---
+
+## ✨ What's New
+
+- **Liquid Glass & Apple Frosted Haze Engine:** Added live AGSL optical refraction, curved specular catchlights, per-corner shape radius extraction, tactile press swell/bloom, and calibrated 2-layer Apple Spotlight-style Frosted Haze across the floating navbar, navigation rail, sticky headers, bottom sheets, dialogs, and popovers.
+- **12-Pair Navbar Tab Transition Choreography:** Designed distinct directional, depth, and vertical-arc spring transitions for all 12 ordered tab hops across **Home**, **Search**, **Library**, and **Profile**, honoring **Liquid** vs **Frosted** physics, RTL layout mirroring, and **Reduce Motion**.
+- **Seamless Screen & Overlay Continuity:** Extended header backdrops seamlessly behind pinned tabs in **Media Details**, kept flat page headers flat in **Search**, **Library**, and **Plugins**, added live video `TextureView` backdrop capture for **Player** glass controls and side panels, and routed in-window dropdown popovers through shared `GlassOverlayHost` layers with Hardware Back dismissal.
+- **Plugin Runtime & Stream Metadata Upgrade (`:core`):** Enhanced structured JS plugin runtime metadata extraction, stream parsing, and adaptive player stream quality selection.
+
+## 🛠️ Fixes & Stability
+
+- **Haze & RenderNode Cycle Hardening:** Eliminated self-nesting `.hazeSource` containers across Settings, Search, Library, and Onboarding screens, prevented cross-window blur leaks inside dialogs/sheets, and isolated `PlaylistDetailView`'s backdrop controller with a structural ancestor-source cycle guard.
+- **Hero Carousel & Press Interaction Polish:** Decoupled hero action controls cleanly with tactile liquid press glow and per-chip frosted/liquid metadata pills.
+
+---
+
+## 📦 Build Info
+
+- **Version:** `1.4.0` (`versionCode 15`)
+- **Optimization:** R8 full code minification + resource shrinking enabled
+- **Upgrade Path:** Direct in-place OTA/APK upgrade over `v1.3.1-Stable` and earlier versions (same signing key, zero data loss)
+---
+
 # Euthopiar Mobile v1.3.1-Stable
 
 > ⚡ **Urgent Performance & Cache Hotfix:** Fixes the severe poster, content row, and metadata loading slowdown introduced in `v1.3.0-Stable` and makes cold launches and page transitions dramatically faster.

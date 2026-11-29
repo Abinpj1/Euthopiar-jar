@@ -6,7 +6,6 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
-import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearOutSlowInEasing
@@ -81,23 +80,29 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import com.euthopiar.R
 import com.euthopiar.data.common.DonationConfig
+import com.euthopiar.ui.components.LocalSnackbarController
 import com.euthopiar.ui.components.tvFocusable
 import com.euthopiar.ui.settings.components.SettingsTokens
 import com.euthopiar.ui.settings.components.settingsPressable
 import androidx.compose.foundation.layout.widthIn
 import com.euthopiar.ui.theme.Accent
 import com.euthopiar.ui.theme.AppFontFamily
+import com.euthopiar.ui.theme.AppGlassTypography
 import com.euthopiar.ui.theme.Dimens
+import com.euthopiar.ui.theme.EuthopiarColors
 import com.euthopiar.ui.theme.EuthopiarGlassTokens
 import com.euthopiar.ui.theme.LocalAmoledMode
 import com.euthopiar.ui.theme.LocalReduceMotion
+import com.euthopiar.ui.theme.LocalUiBlurEnabled
+import com.euthopiar.ui.theme.ShapeL
 import com.euthopiar.ui.theme.adaptiveHorizontalSafePadding
+import com.euthopiar.ui.theme.euthopiarGlassCard
+import com.euthopiar.ui.theme.isLowEndHardware
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.HazeTint
 import dev.chrisbanes.haze.hazeEffect
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlin.math.roundToInt
 
 /**
  * Settings "Support Euthopiar" Bottom Sheet.
@@ -125,8 +130,11 @@ fun SupportEuthopiarSheet(
     val density = LocalDensity.current
     val scrollState = rememberScrollState()
     val focusRequester = remember { FocusRequester() }
+    val snackbarController = LocalSnackbarController.current
+    val isLowEnd = remember(context) { context.isLowEndHardware() }
 
     val sheetProgress = remember { Animatable(0f) }
+    val settleAnim = remember { Animatable(0f) }
     var dragOffsetY by remember { mutableFloatStateOf(0f) }
     var isDismissing by remember { mutableStateOf(false) }
     var sheetHeightPx by remember { mutableFloatStateOf(0f) }
@@ -198,9 +206,9 @@ fun SupportEuthopiarSheet(
                 val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                 val clip = ClipData.newPlainText("Buy Me a Coffee Link", DonationConfig.BUY_ME_A_COFFEE_URL)
                 clipboard.setPrimaryClip(clip)
-                Toast.makeText(context, "No browser found. Link copied to clipboard", Toast.LENGTH_LONG).show()
+                snackbarController.show("No browser found. Link copied to clipboard")
             } catch (_: Exception) {
-                Toast.makeText(context, "Unable to open link", Toast.LENGTH_SHORT).show()
+                snackbarController.show("Unable to open link")
             }
         }
     }
@@ -211,7 +219,7 @@ fun SupportEuthopiarSheet(
             val clip = ClipData.newPlainText("Buy Me a Coffee Link", DonationConfig.BUY_ME_A_COFFEE_URL)
             clipboard.setPrimaryClip(clip)
             haptic.performHapticFeedback(HapticFeedbackType.Confirm)
-            Toast.makeText(context, "Link copied to clipboard", Toast.LENGTH_SHORT).show()
+            snackbarController.show("Link copied to clipboard")
         } catch (_: Exception) {}
     }
 
@@ -227,7 +235,8 @@ fun SupportEuthopiarSheet(
             dismissWithAnim(velocity)
         } else {
             coroutineScope.launch {
-                Animatable(dragOffsetY).animateTo(
+                settleAnim.snapTo(dragOffsetY)
+                settleAnim.animateTo(
                     targetValue = 0f,
                     animationSpec = spring(
                         dampingRatio = Spring.DampingRatioLowBouncy,
@@ -272,7 +281,8 @@ fun SupportEuthopiarSheet(
                     return available
                 } else if (dragOffsetY > 0f) {
                     coroutineScope.launch {
-                        Animatable(dragOffsetY).animateTo(
+                        settleAnim.snapTo(dragOffsetY)
+                        settleAnim.animateTo(
                             targetValue = 0f,
                             animationSpec = spring(
                                 dampingRatio = Spring.DampingRatioLowBouncy,
@@ -289,7 +299,8 @@ fun SupportEuthopiarSheet(
         }
     }
 
-    val uiBlurEnabled = com.euthopiar.ui.theme.LocalUiBlurEnabled.current
+    val uiBlurEnabled = LocalUiBlurEnabled.current
+    val fallbackSlideDistancePx = with(density) { maxSheetHeight.toPx() }
 
     Box(
         modifier = modifier
@@ -319,32 +330,21 @@ fun SupportEuthopiarSheet(
                 .onGloballyPositioned { coordinates ->
                     sheetHeightPx = coordinates.size.height.toFloat()
                 }
-                .offset {
-                    val slideDistance = if (sheetHeightPx > 0f) sheetHeightPx else with(density) { maxSheetHeight.toPx() }
-                    val currentY = (1f - animValue) * slideDistance + dragOffsetY
-                    IntOffset(0, currentY.roundToInt())
+                .graphicsLayer {
+                    val slideDistance = if (sheetHeightPx > 0f) sheetHeightPx else fallbackSlideDistancePx
+                    translationY = (1f - animValue) * slideDistance + dragOffsetY
                 }
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
                     onClick = { /* prevent dismiss on sheet body click */ }
                 )
-                .clip(sheetShape)
-                .then(
-                    if (uiBlurEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && hazeState != null) {
-                        Modifier.hazeEffect(state = hazeState) {
-                            blurRadius = EuthopiarGlassTokens.BlurRadius
-                            tints = listOf(HazeTint(sheetFill))
-                            fallbackTint = HazeTint(fallbackColor)
-                        }
-                    } else {
-                        Modifier.background(fallbackColor)
-                    }
-                )
-                .border(
-                    width = EuthopiarGlassTokens.HairlineWidth,
-                    color = EuthopiarGlassTokens.HairlineBorder,
-                    shape = sheetShape
+                .euthopiarGlassCard(
+                    shape = sheetShape,
+                    hazeState = hazeState,
+                    isAmoled = isAmoled,
+                    blurRadius = EuthopiarGlassTokens.AppleFrostBlurRadius,
+                    useSpecularBrush = true
                 )
         ) {
             Column(
@@ -493,59 +493,54 @@ fun SupportEuthopiarSheet(
 
                     Spacer(modifier = Modifier.height(18.dp))
 
-                    // Divider Row: "OR SCAN FROM ANOTHER DEVICE"
+                    // Divider Row: "Or scan from another device"
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(vertical = 4.dp),
+                            .padding(vertical = Dimens.spacing4),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         HorizontalDivider(
                             modifier = Modifier.weight(1f),
-                            thickness = SettingsTokens.HairlineWidth,
-                            color = SettingsTokens.HairlineDivider
+                            thickness = Dimens.HairlineWidth,
+                            color = EuthopiarColors.HairlineDivider
                         )
                         Text(
-                            text = "OR SCAN FROM ANOTHER DEVICE",
-                            style = TextStyle(
-                                fontFamily = AppFontFamily,
-                                fontWeight = FontWeight.Medium,
-                                fontSize = 11.sp,
-                                lineHeight = 14.sp,
-                                letterSpacing = (11 * 0.08).sp,
-                                color = SettingsTokens.TextWhite45,
+                            text = "Or scan from another device",
+                            style = AppGlassTypography.caption.copy(
+                                color = EuthopiarColors.TextWhite45,
                                 textAlign = TextAlign.Center
                             ),
-                            modifier = Modifier.padding(horizontal = 12.dp)
+                            modifier = Modifier.padding(horizontal = Dimens.spacing12)
                         )
                         HorizontalDivider(
                             modifier = Modifier.weight(1f),
-                            thickness = SettingsTokens.HairlineWidth,
-                            color = SettingsTokens.HairlineDivider
+                            thickness = Dimens.HairlineWidth,
+                            color = EuthopiarColors.HairlineDivider
                         )
                     }
 
-                    Spacer(modifier = Modifier.height(18.dp))
+                    Spacer(modifier = Modifier.height(Dimens.spacing16))
 
                     // QR Code Card (180dp white card)
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(bottom = 8.dp),
+                            .padding(bottom = Dimens.spacing8),
                         contentAlignment = Alignment.Center
                     ) {
                         Box(
                             modifier = Modifier
                                 .size(180.dp)
-                                .clip(RoundedCornerShape(20.dp))
+                                .clip(ShapeL)
                                 .background(Color.White)
-                                .padding(10.dp),
+                                .padding(Dimens.spacing12),
                             contentAlignment = Alignment.Center
                         ) {
                             Image(
                                 painter = painterResource(id = R.drawable.qr_donation),
                                 contentDescription = "Buy Me a Coffee QR Code",
-                                modifier = Modifier.size(160.dp)
+                                modifier = Modifier.size(156.dp)
                             )
                         }
                     }

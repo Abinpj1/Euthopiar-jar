@@ -2,9 +2,6 @@ package com.euthopiar.ui.onboarding
 
 import android.app.Activity
 import android.content.Context
-import android.widget.Toast
-import com.euthopiar.data.sync.supabase.SupabaseSyncManager
-import com.euthopiar.R
 import android.graphics.Bitmap
 import android.net.Uri
 import androidx.activity.compose.BackHandler
@@ -13,14 +10,17 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
@@ -42,6 +42,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -74,44 +75,45 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.em
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.spring
-import com.euthopiar.ui.theme.pressable
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
+import androidx.lifecycle.viewmodel.compose.viewModel
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.request.crossfade
 import coil3.request.error
 import coil3.request.fallback
+import com.euthopiar.R
 import com.euthopiar.core.model.ContentRegionPreset
 import com.euthopiar.core.util.TmdbBridge
 import com.euthopiar.data.preferences.CardScaleMode
@@ -122,6 +124,7 @@ import com.euthopiar.data.profile.ProfileManager
 import com.euthopiar.data.profile.ProfileType
 import com.euthopiar.data.profile.defaultAvatarPresets
 import com.euthopiar.data.profile.hashPin
+import com.euthopiar.data.sync.supabase.SupabaseSyncManager
 import com.euthopiar.ui.icons.EuthopiarIcons
 import com.euthopiar.ui.profile.AvatarWithThinRing
 import com.euthopiar.ui.profile.DashedCircleButton
@@ -133,23 +136,27 @@ import com.euthopiar.ui.profile.ProfileGlassPill
 import com.euthopiar.ui.profile.ProfileGlassTokens
 import com.euthopiar.ui.profile.ProfileGlassToggle
 import com.euthopiar.ui.theme.AppFontFamily
-import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.ui.graphics.TransformOrigin
-import androidx.compose.ui.platform.LocalView
+import com.euthopiar.ui.theme.AppGlassTypography
+import com.euthopiar.ui.theme.AppTypography
 import com.euthopiar.ui.theme.Dimens
+import com.euthopiar.ui.theme.EuthopiarColors
 import com.euthopiar.ui.theme.EuthopiarMotionTokens
+import com.euthopiar.ui.theme.EuthopiarRadii
 import com.euthopiar.ui.theme.LocalAmoledMode
 import com.euthopiar.ui.theme.LocalReduceMotion
+import com.euthopiar.ui.theme.Motion
+import com.euthopiar.ui.theme.ShapeL
+import com.euthopiar.ui.theme.ShapeM
+import com.euthopiar.ui.theme.ShapeS
 import com.euthopiar.ui.theme.adaptiveHorizontalSafePadding
+import com.euthopiar.ui.theme.euthopiarGlassCard
+import com.euthopiar.ui.theme.pressable
 import com.euthopiar.ui.theme.rememberWindowDimensions
+import com.euthopiar.ui.theme.tabularNumbers
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.withContext
 
 /**
@@ -183,6 +190,7 @@ fun OnboardingScreen(
     var previousPage by remember { mutableIntStateOf(0) }
     val syncManager = remember { SupabaseSyncManager.getInstance(context) }
     var isSigningInWithGoogle by remember { mutableStateOf(false) }
+    var googleSignInError by remember { mutableStateOf<String?>(null) }
 
     // Page 2: Profile Creation State
     var profileName by remember { mutableStateOf("") }
@@ -219,7 +227,6 @@ fun OnboardingScreen(
         if (isSubmitting) return
         isSubmitting = true
         coroutineScope.launch {
-            // 1. Commit created profile as the primary profile (preserving any PIN hash or restored sub-profiles)
             profileManager.setInitialPrimaryProfile(
                 name = profileName.trim().ifEmpty { "Cinephile" },
                 avatarId = profileAvatarId,
@@ -229,20 +236,20 @@ fun OnboardingScreen(
                 pinHash = profilePinHash
             )
 
-            // 2. Persist chosen layout settings (Navbar style silently defaults to Floating)
             preferencesRepository.setNavbarStyle(NavbarStyle.FLOATING)
             preferencesRepository.setCardScaleMode(selectedCardScale)
             preferencesRepository.setAmoledMode(isAmoledActive)
             preferencesRepository.setContentRegionPreset(selectedRegionPreset)
             TmdbBridge.activeRegionPreset = selectedRegionPreset
 
-            // 3. Replicate final onboarding profile & settings to cloud if signed in
             syncManager.scheduleSync(500L)
 
-            // 4. Mark first run completed in DataStore
-            onComplete(); kotlinx.coroutines.delay(260L); preferencesRepository.setFirstRunCompleted(true)
+            onComplete()
+            if (!reduceMotion) {
+                kotlinx.coroutines.delay(Motion.DurationExit.toLong())
+            }
+            preferencesRepository.setFirstRunCompleted(true)
 
-            // 5. Synchronous backup commit in SharedPreferences
             withContext(Dispatchers.IO) {
                 context.getSharedPreferences("euthopiar_settings", Context.MODE_PRIVATE)
                     .edit()
@@ -259,7 +266,6 @@ fun OnboardingScreen(
         }
     }
 
-    // System Back handling: go back one step if on page 1 or 2
     BackHandler(enabled = currentPage > 0) {
         if (currentPage > 0) {
             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -267,24 +273,27 @@ fun OnboardingScreen(
         }
     }
 
-    // Base background with atmospheric haze blobs (or pure #000000 with haze OFF in AMOLED)
     Box(
-        modifier = modifier
-            .fillMaxSize()
-            .onboardingBackground(isAmoled = isAmoledActive)
-            .hazeSource(state = hazeState),
+        modifier = modifier.fillMaxSize(),
     ) {
+        // Dedicated sibling background source so onboardingGlassSurface controls never self-nest inside their own hazeSource.
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .onboardingBackground(isAmoled = isAmoledActive)
+                .hazeSource(state = hazeState),
+        )
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .statusBarsPadding(),
         ) {
-            // SHARED SCAFFOLD TOP: Progress Bar (8 dp below inset, 14 dp above top row)
+            // SHARED SCAFFOLD TOP: Progress Bar (8 dp below inset, 12 dp above top row)
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 8.dp, bottom = 14.dp)
-                    .adaptiveHorizontalSafePadding(baseStart = 20.dp, baseEnd = 20.dp, includeRailClearance = false),
+                    .padding(top = Dimens.spacing8, bottom = Dimens.spacing12)
+                    .adaptiveHorizontalSafePadding(baseStart = Dimens.spacing20, baseEnd = Dimens.spacing20, includeRailClearance = false),
                 contentAlignment = Alignment.Center,
             ) {
                 Box(modifier = Modifier.widthIn(max = 480.dp)) {
@@ -295,11 +304,11 @@ fun OnboardingScreen(
                 }
             }
 
-            // SHARED SCAFFOLD TOP: Top Row (40 dp tall: Back circle & Skip chip)
+            // SHARED SCAFFOLD TOP: Top Row (Back circle & Skip chip)
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .adaptiveHorizontalSafePadding(baseStart = 20.dp, baseEnd = 20.dp, includeRailClearance = false),
+                    .adaptiveHorizontalSafePadding(baseStart = Dimens.spacing20, baseEnd = Dimens.spacing20, includeRailClearance = false),
                 contentAlignment = Alignment.Center,
             ) {
                 Box(modifier = Modifier.widthIn(max = 480.dp)) {
@@ -323,27 +332,31 @@ fun OnboardingScreen(
                 }
             }
 
-            // PAGE CONTENT WITH SLIDE & FADE TRANSITION
+            // PAGE CONTENT WITH GPU SLIDE & FADE TRANSITION
             val movingForward = currentPage >= previousPage
             AnimatedContent(
                 targetState = currentPage,
                 transitionSpec = {
                     if (reduceMotion) {
-                        fadeIn(animationSpec = tween(120)) togetherWith fadeOut(animationSpec = tween(100))
+                        fadeIn(animationSpec = snap()) togetherWith fadeOut(animationSpec = snap())
                     } else {
                         if (movingForward) {
-                            (fadeIn(animationSpec = tween(320, easing = CubicBezierEasing(0.16f, 1f, 0.3f, 1f))) +
+                            (fadeIn(animationSpec = tween(Motion.DurationEnter, easing = Motion.EaseOutQuint)) +
                                 slideInHorizontally(animationSpec = EuthopiarMotionTokens.SpringSpatial) { it / 2 })
                                 .togetherWith(
-                                    fadeOut(animationSpec = tween(220, easing = FastOutSlowInEasing)) +
-                                        slideOutHorizontally(animationSpec = EuthopiarMotionTokens.SpringSpatial) { -it / 3 }
+                                    fadeOut(animationSpec = tween(Motion.DurationExit, easing = Motion.EaseOutQuint)) +
+                                        slideOutHorizontally(animationSpec = EuthopiarMotionTokens.SpringSpatial) {
+                                            -(it * EuthopiarMotionTokens.ExitParallaxFraction).toInt()
+                                        }
                                 )
                         } else {
-                            (fadeIn(animationSpec = tween(320, easing = CubicBezierEasing(0.16f, 1f, 0.3f, 1f))) +
+                            (fadeIn(animationSpec = tween(Motion.DurationEnter, easing = Motion.EaseOutQuint)) +
                                 slideInHorizontally(animationSpec = EuthopiarMotionTokens.SpringSpatial) { -it / 2 })
                                 .togetherWith(
-                                    fadeOut(animationSpec = tween(220, easing = FastOutSlowInEasing)) +
-                                        slideOutHorizontally(animationSpec = EuthopiarMotionTokens.SpringSpatial) { it / 3 }
+                                    fadeOut(animationSpec = tween(Motion.DurationExit, easing = Motion.EaseOutQuint)) +
+                                        slideOutHorizontally(animationSpec = EuthopiarMotionTokens.SpringSpatial) {
+                                            (it * EuthopiarMotionTokens.ExitParallaxFraction).toInt()
+                                        }
                                 )
                         }
                     }
@@ -360,9 +373,11 @@ fun OnboardingScreen(
                         bottomRowPosters = postersState.bottomRowPosters,
                         isLoading = postersState.isLoading,
                         isSigningIn = isSigningInWithGoogle,
+                        signInError = googleSignInError,
                         onGoogleSignIn = {
                             val act = context as? Activity
                             if (act != null) {
+                                googleSignInError = null
                                 isSigningInWithGoogle = true
                                 coroutineScope.launch {
                                     val res = syncManager.signInWithGoogle(act)
@@ -384,14 +399,14 @@ fun OnboardingScreen(
                                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                         navigateToPage(1)
                                     } else {
-                                        val err = res.exceptionOrNull()?.message ?: "Google Sign-In failed"
-                                        Toast.makeText(context, err, Toast.LENGTH_SHORT).show()
+                                        googleSignInError = res.exceptionOrNull()?.message ?: "Google sign-in failed"
                                     }
                                 }
                             }
                         },
                         onGetStarted = {
                             executeDebounced {
+                                googleSignInError = null
                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                 navigateToPage(1)
                             }
@@ -454,7 +469,7 @@ fun OnboardingScreen(
 
 /**
  * PAGE 1: WELCOME
- * Full-bleed poster collage (304 dp) + text block overlapping by ~40 dp + 52 dp white pill "Get started".
+ * Full-bleed poster collage + crisp manifesto + Google / Guest actions.
  */
 @Composable
 private fun OnboardingPage1Welcome(
@@ -463,18 +478,28 @@ private fun OnboardingPage1Welcome(
     bottomRowPosters: List<ShowcasePosterItem> = ShowcaseRowBottom,
     isLoading: Boolean = false,
     isSigningIn: Boolean = false,
+    signInError: String? = null,
     onGoogleSignIn: () -> Unit = {},
     onGetStarted: () -> Unit,
 ) {
     val windowDims = rememberWindowDimensions()
+    val headlineStyle = TextStyle(
+        fontFamily = AppFontFamily,
+        fontWeight = FontWeight.Medium,
+        fontSize = if (windowDims.isCompactHeight) 32.sp else 40.sp,
+        lineHeight = if (windowDims.isCompactHeight) 34.sp else 40.sp,
+        letterSpacing = (-0.03).em,
+        color = Color.White,
+    )
+
     if (windowDims.isWideViewport) {
         Row(
             modifier = Modifier
                 .fillMaxSize()
                 .navigationBarsPadding()
-                .adaptiveHorizontalSafePadding(baseStart = 20.dp, baseEnd = 20.dp, includeRailClearance = false),
+                .adaptiveHorizontalSafePadding(baseStart = Dimens.spacing20, baseEnd = Dimens.spacing20, includeRailClearance = false),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(28.dp),
+            horizontalArrangement = Arrangement.spacedBy(Dimens.spacing24),
         ) {
             Box(
                 modifier = Modifier
@@ -485,7 +510,7 @@ private fun OnboardingPage1Welcome(
                 OnboardingPosterMarquee(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(24.dp)),
+                        .clip(RoundedCornerShape(EuthopiarRadii.pill)),
                     topRowItems = topRowPosters,
                     bottomRowItems = bottomRowPosters,
                     isLoading = isLoading,
@@ -498,7 +523,7 @@ private fun OnboardingPage1Welcome(
                 modifier = Modifier
                     .weight(1f)
                     .verticalScroll(rememberScrollState())
-                    .padding(vertical = 12.dp),
+                    .padding(vertical = Dimens.spacing12),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Column(
@@ -507,47 +532,20 @@ private fun OnboardingPage1Welcome(
                         .fillMaxWidth(),
                 ) {
                     Text(
-                        text = "WELCOME",
-                        style = TextStyle(
-                            fontFamily = AppFontFamily,
-                            fontWeight = FontWeight.Medium,
-                            fontSize = 11.sp,
-                            lineHeight = 14.sp,
-                            letterSpacing = 0.10.em,
-                            color = OnboardingTokens.TextMuted45,
-                        ),
-                    )
-
-                    Spacer(modifier = Modifier.height(if (windowDims.isCompactHeight) 8.dp else 12.dp))
-
-                    Text(
                         text = "Your private\ncinema.",
-                        style = TextStyle(
-                            fontFamily = AppFontFamily,
-                            fontWeight = FontWeight.Medium,
-                            fontSize = if (windowDims.isCompactHeight) 32.sp else 40.sp,
-                            lineHeight = if (windowDims.isCompactHeight) 34.sp else 40.sp,
-                            letterSpacing = (-0.03).em,
-                            color = Color.White,
-                        ),
+                        style = headlineStyle,
                         modifier = Modifier.semantics { heading() },
                     )
 
-                    Spacer(modifier = Modifier.height(if (windowDims.isCompactHeight) 8.dp else 12.dp))
+                    Spacer(modifier = Modifier.height(if (windowDims.isCompactHeight) Dimens.spacing8 else Dimens.spacing12))
 
                     Text(
                         text = "Movies, series, and anime from all your sources, with automatic fallback when one goes down.",
-                        style = TextStyle(
-                            fontFamily = AppFontFamily,
-                            fontWeight = FontWeight.Normal,
-                            fontSize = 14.sp,
-                            lineHeight = 20.sp,
-                            color = OnboardingTokens.TextMuted55,
-                        ),
+                        style = AppGlassTypography.body.copy(color = EuthopiarColors.TextWhite54),
                         modifier = Modifier.widthIn(max = 320.dp),
                     )
 
-                    Spacer(modifier = Modifier.height(if (windowDims.isCompactHeight) 18.dp else 26.dp))
+                    Spacer(modifier = Modifier.height(if (windowDims.isCompactHeight) Dimens.spacing16 else Dimens.spacing24))
 
                     OnboardingGoogleSignInButton(
                         isLoading = isSigningIn,
@@ -555,7 +553,17 @@ private fun OnboardingPage1Welcome(
                         modifier = Modifier.fillMaxWidth()
                     )
 
-                    Spacer(modifier = Modifier.height(10.dp))
+                    if (!signInError.isNullOrBlank()) {
+                        Spacer(modifier = Modifier.height(Dimens.spacing8))
+                        Text(
+                            text = signInError,
+                            style = AppGlassTypography.caption.copy(color = EuthopiarColors.DestructiveText),
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(Dimens.spacing12))
 
                     OnboardingWhitePillButton(
                         text = "Continue as Guest",
@@ -573,9 +581,8 @@ private fun OnboardingPage1Welcome(
             .fillMaxSize()
             .navigationBarsPadding(),
     ) {
-        Spacer(modifier = Modifier.height(18.dp))
+        Spacer(modifier = Modifier.height(Dimens.spacing16))
 
-        // Full-bleed edge-to-edge poster collage
         OnboardingPosterMarquee(
             modifier = Modifier.fillMaxWidth(),
             topRowItems = topRowPosters,
@@ -584,76 +591,53 @@ private fun OnboardingPage1Welcome(
             isActive = isActive,
         )
 
-        // Text block + CTA (centered with max width 480 dp on large displays)
         Box(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .adaptiveHorizontalSafePadding(baseStart = 20.dp, baseEnd = 20.dp, includeRailClearance = false),
+                .adaptiveHorizontalSafePadding(baseStart = Dimens.spacing20, baseEnd = Dimens.spacing20, includeRailClearance = false),
             contentAlignment = Alignment.BottomCenter,
         ) {
             Column(
                 modifier = Modifier
                     .widthIn(max = 480.dp)
                     .fillMaxWidth()
-                    .padding(bottom = 24.dp),
+                    .padding(bottom = Dimens.spacing24),
             ) {
-                // Small label above headline
-                Text(
-                    text = "WELCOME",
-                    style = TextStyle(
-                        fontFamily = AppFontFamily,
-                        fontWeight = FontWeight.Medium,
-                        fontSize = 11.sp,
-                        lineHeight = 14.sp,
-                        letterSpacing = 0.10.em,
-                        color = OnboardingTokens.TextMuted45,
-                    ),
-                )
-
-                Spacer(modifier = Modifier.height(12.dp))
-
-                // Big headline: 40 sp Medium, line height 1.0, letter spacing -0.03 em, 2 lines
                 Text(
                     text = "Your private\ncinema.",
-                    style = TextStyle(
-                        fontFamily = AppFontFamily,
-                        fontWeight = FontWeight.Medium,
-                        fontSize = 40.sp,
-                        lineHeight = 40.sp,
-                        letterSpacing = (-0.03).em,
-                        color = Color.White,
-                    ),
+                    style = headlineStyle,
                     modifier = Modifier.semantics { heading() },
                 )
 
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(Dimens.spacing12))
 
-                // Truthful, neutral descriptive copy under 110 characters
                 Text(
                     text = "Movies, series, and anime from all your sources, with automatic fallback when one goes down.",
-                    style = TextStyle(
-                        fontFamily = AppFontFamily,
-                        fontWeight = FontWeight.Normal,
-                        fontSize = 14.sp,
-                        lineHeight = 20.sp,
-                        color = OnboardingTokens.TextMuted55,
-                    ),
+                    style = AppGlassTypography.body.copy(color = EuthopiarColors.TextWhite54),
                     modifier = Modifier.widthIn(max = 280.dp),
                 )
 
-                Spacer(modifier = Modifier.height(26.dp))
+                Spacer(modifier = Modifier.height(Dimens.spacing24))
 
-                // Google Sign-In Button (Frosted Obsidian Glass with Google Logo)
                 OnboardingGoogleSignInButton(
                     isLoading = isSigningIn,
                     onClick = onGoogleSignIn,
                     modifier = Modifier.fillMaxWidth()
                 )
 
-                Spacer(modifier = Modifier.height(12.dp))
+                if (!signInError.isNullOrBlank()) {
+                    Spacer(modifier = Modifier.height(Dimens.spacing8))
+                    Text(
+                        text = signInError,
+                        style = AppGlassTypography.caption.copy(color = EuthopiarColors.DestructiveText),
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
 
-                // Guest Fallback Button
+                Spacer(modifier = Modifier.height(Dimens.spacing12))
+
                 OnboardingWhitePillButton(
                     text = "Continue as Guest",
                     onClick = onGetStarted,
@@ -690,8 +674,10 @@ private fun OnboardingPage2Profile(
     val keyboardController = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
     val reduceMotion = LocalReduceMotion.current
+    val windowDims = rememberWindowDimensions()
 
     var validationError by remember { mutableStateOf<String?>(null) }
+    var uploadError by remember { mutableStateOf<String?>(null) }
     var isNameFocused by remember { mutableStateOf(false) }
     var showPinCreator by remember { mutableStateOf(false) }
     var pendingCropBitmap by remember { mutableStateOf<Bitmap?>(null) }
@@ -705,7 +691,10 @@ private fun OnboardingPage2Profile(
         if (uri != null) {
             val bitmap = ImageCropUtils.loadBitmapFromUri(context, uri)
             if (bitmap != null) {
+                uploadError = null
                 pendingCropBitmap = bitmap
+            } else {
+                uploadError = "Could not load selected image"
             }
         }
     }
@@ -719,13 +708,15 @@ private fun OnboardingPage2Profile(
         if (trimmed.isEmpty()) {
             validationError = "Enter a name"
             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-            coroutineScope.launch {
-                shakeOffset.snapTo(0f)
-                shakeOffset.animateTo(
-                    targetValue = 0f,
-                    animationSpec = spring(dampingRatio = 0.32f, stiffness = 620f),
-                    initialVelocity = 1600f
-                )
+            if (!reduceMotion) {
+                coroutineScope.launch {
+                    shakeOffset.snapTo(0f)
+                    shakeOffset.animateTo(
+                        targetValue = 0f,
+                        animationSpec = spring(dampingRatio = 0.32f, stiffness = 620f),
+                        initialVelocity = 1600f
+                    )
+                }
             }
             return
         }
@@ -735,729 +726,734 @@ private fun OnboardingPage2Profile(
         onContinue()
     }
 
-    val pageBgColor = if (isAmoled) OnboardingTokens.AmoledBackground else OnboardingTokens.DarkBackground
+    val pageBgColor = if (isAmoled) EuthopiarColors.AmoledBackground else EuthopiarColors.Background
+    val allAvatarItems = defaultAvatarPresets
+    val isCustomAvatarSelected = avatarId.startsWith("custom:")
+    val headlineStyle = TextStyle(
+        fontFamily = AppFontFamily,
+        fontWeight = FontWeight.Medium,
+        fontSize = if (windowDims.isCompactHeight) 32.sp else 40.sp,
+        lineHeight = if (windowDims.isCompactHeight) 34.sp else 40.sp,
+        letterSpacing = (-0.03).em,
+        color = Color.White,
+    )
+
+    val avatarSection: @Composable () -> Unit = {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            // Live Preview Row
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = Dimens.spacing4),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                AvatarWithThinRing(
+                    avatarId = avatarId,
+                    avatarSize = 62.dp,
+                    ringGap = Dimens.spacing4,
+                    ringBorderWidth = Dimens.HairlineWidth,
+                    ringColor = EuthopiarColors.HairlineBorder,
+                )
+
+                Spacer(modifier = Modifier.width(Dimens.spacing16))
+
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    Text(
+                        text = if (profileName.isBlank()) "Profile name" else profileName.trim(),
+                        style = AppTypography.titleLarge.copy(
+                            fontWeight = FontWeight.Medium,
+                            fontSize = 20.sp,
+                            lineHeight = 24.sp,
+                            color = if (profileName.isBlank()) EuthopiarColors.TextWhite42 else Color.White,
+                        ),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+
+                    Spacer(modifier = Modifier.height(Dimens.spacing8))
+
+                    ProfileGlassChip(
+                        text = if (isKids) "Kids" else role.displayName,
+                        showLockIcon = isPinSet,
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(Dimens.spacing24))
+
+            Text(
+                text = "Choose avatar",
+                style = AppGlassTypography.sectionLabel,
+            )
+
+            Spacer(modifier = Modifier.height(Dimens.spacing8))
+
+            HorizontalDivider(
+                thickness = Dimens.HairlineWidth,
+                color = EuthopiarColors.HairlineDivider,
+            )
+
+            Spacer(modifier = Modifier.height(Dimens.spacing12))
+
+            Column(
+                verticalArrangement = Arrangement.spacedBy(Dimens.spacing12),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    for (i in 0 until minOf(5, allAvatarItems.size)) {
+                        val preset = allAvatarItems[i]
+                        val isSelected = avatarId == preset.id
+                        Box(
+                            modifier = Modifier.size(52.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            AvatarWithThinRing(
+                                avatarId = preset.id,
+                                avatarSize = Dimens.spacing48,
+                                ringGap = Dimens.spacing2,
+                                isSelected = isSelected,
+                                showSelectedCheck = false,
+                                isAvatarOption = true,
+                                onClick = {
+                                    onAvatarIdChange(preset.id)
+                                    validationError = null
+                                },
+                            )
+                        }
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    for (i in 5 until allAvatarItems.size) {
+                        val preset = allAvatarItems[i]
+                        val isSelected = avatarId == preset.id
+                        Box(
+                            modifier = Modifier.size(52.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            AvatarWithThinRing(
+                                avatarId = preset.id,
+                                avatarSize = Dimens.spacing48,
+                                ringGap = Dimens.spacing2,
+                                isSelected = isSelected,
+                                showSelectedCheck = false,
+                                isAvatarOption = true,
+                                onClick = {
+                                    onAvatarIdChange(preset.id)
+                                    validationError = null
+                                },
+                            )
+                        }
+                    }
+
+                    Box(
+                        modifier = Modifier.size(52.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (isCustomAvatarSelected) {
+                            AvatarWithThinRing(
+                                avatarId = avatarId,
+                                avatarSize = Dimens.spacing48,
+                                ringGap = Dimens.spacing2,
+                                isSelected = true,
+                                showSelectedCheck = false,
+                                isAvatarOption = true,
+                                onClick = { galleryLauncher.launch("image/*") },
+                            )
+                        } else {
+                            DashedCircleButton(
+                                size = Dimens.spacing48,
+                                iconSize = Dimens.iconM,
+                                contentDescription = "Upload custom photo",
+                                onClick = { galleryLauncher.launch("image/*") },
+                            )
+                        }
+                    }
+
+                    Box(
+                        modifier = Modifier.size(52.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (isCustomAvatarSelected) {
+                            DashedCircleButton(
+                                size = Dimens.spacing48,
+                                iconSize = Dimens.iconM,
+                                contentDescription = "Upload new custom photo",
+                                onClick = { galleryLauncher.launch("image/*") },
+                            )
+                        } else {
+                            Spacer(modifier = Modifier.size(52.dp))
+                        }
+                    }
+                }
+            }
+
+            if (!uploadError.isNullOrBlank()) {
+                Spacer(modifier = Modifier.height(Dimens.spacing8))
+                Text(
+                    text = uploadError.orEmpty(),
+                    style = AppGlassTypography.caption.copy(color = EuthopiarColors.DestructiveText),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+
+    val fieldsSection: @Composable () -> Unit = {
+        val toggleView = LocalView.current
+        Column(modifier = Modifier.fillMaxWidth()) {
+            // Profile Name Input Field
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "Profile name",
+                    style = AppGlassTypography.sectionLabel,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                Spacer(modifier = Modifier.width(Dimens.spacing8))
+                Text(
+                    text = "${profileName.length}/20",
+                    style = AppTypography.labelSmall.tabularNumbers().copy(
+                        fontWeight = FontWeight.Normal,
+                        color = EuthopiarColors.TextWhite45,
+                    ),
+                    maxLines = 1,
+                )
+            }
+
+            Spacer(modifier = Modifier.height(Dimens.spacing8))
+
+            val fieldBorderColor by animateColorAsState(
+                targetValue = when {
+                    validationError != null -> EuthopiarColors.TextWhite72
+                    isNameFocused -> Color.White.copy(alpha = 0.40f)
+                    else -> EuthopiarColors.HairlineBorder
+                },
+                animationSpec = if (reduceMotion) snap() else tween(Motion.DurationExit, easing = Motion.EaseOutQuint),
+                label = "nameFieldBorder"
+            )
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .graphicsLayer { translationX = shakeOffset.value }
+                    .height(Dimens.minTouchTarget)
+                    .clip(ShapeM)
+                    .background(OnboardingTokens.GlassFill)
+                    .border(Dimens.HairlineWidth, fieldBorderColor, ShapeM)
+                    .padding(horizontal = Dimens.spacing12),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxSize(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        modifier = Modifier.weight(1f),
+                        contentAlignment = Alignment.CenterStart,
+                    ) {
+                        if (profileName.isEmpty()) {
+                            Text(
+                                text = "Living Room",
+                                style = AppTypography.bodyLarge.copy(
+                                    fontSize = 15.sp,
+                                    color = EuthopiarColors.TextWhite42,
+                                ),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        BasicTextField(
+                            value = profileName,
+                            onValueChange = {
+                                if (it.length <= 20) {
+                                    onProfileNameChange(it)
+                                    if (validationError != null) validationError = null
+                                }
+                            },
+                            singleLine = true,
+                            textStyle = AppTypography.bodyLarge.copy(
+                                fontSize = 15.sp,
+                                color = Color.White,
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .onFocusChanged { isNameFocused = it.isFocused },
+                        )
+                    }
+
+                    AnimatedVisibility(
+                        visible = profileName.isNotEmpty(),
+                        enter = if (reduceMotion) fadeIn(snap()) else {
+                            scaleIn(initialScale = 0.92f, animationSpec = EuthopiarMotionTokens.SpringMicro) +
+                                fadeIn(tween(Motion.DurationExit, easing = Motion.EaseOutQuint))
+                        },
+                        exit = if (reduceMotion) fadeOut(snap()) else {
+                            scaleOut(targetScale = 0.92f) + fadeOut(tween(Motion.DurationMicro))
+                        }
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(Dimens.minTouchTarget)
+                                .pressable(
+                                    scaleDown = 0.92f,
+                                    onClickLabel = "Clear text",
+                                    onClick = {
+                                        onProfileNameChange("")
+                                        validationError = null
+                                    }
+                                ),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(Dimens.spacing24)
+                                    .clip(CircleShape)
+                                    .background(EuthopiarColors.SurfacePressed),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Close,
+                                    contentDescription = "Clear",
+                                    tint = EuthopiarColors.TextWhite72,
+                                    modifier = Modifier.size(Dimens.iconS),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (validationError != null) {
+                Spacer(modifier = Modifier.height(Dimens.spacing4))
+                Text(
+                    text = validationError.orEmpty(),
+                    style = AppGlassTypography.caption.copy(color = EuthopiarColors.TextWhite72),
+                    modifier = Modifier.padding(start = Dimens.spacing4),
+                )
+            }
+
+            Spacer(modifier = Modifier.height(Dimens.spacing24))
+
+            // Role Selection Field
+            Text(
+                text = "Profile role",
+                style = AppGlassTypography.sectionLabel,
+            )
+
+            Spacer(modifier = Modifier.height(Dimens.spacing8))
+
+            val chevronRotation by animateFloatAsState(
+                targetValue = if (roleDropdownExpanded) 180f else 0f,
+                animationSpec = if (reduceMotion) snap() else tween(Motion.DurationEnter, easing = Motion.EaseOutQuint),
+                label = "chevronRot",
+            )
+
+            Box(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = Dimens.spacing56)
+                        .clip(ShapeM)
+                        .background(OnboardingTokens.GlassFill)
+                        .border(Dimens.HairlineWidth, EuthopiarColors.HairlineBorder, ShapeM)
+                        .pressable(
+                            scaleDown = 0.98f,
+                            onClick = {
+                                focusManager.clearFocus()
+                                roleDropdownExpanded = !roleDropdownExpanded
+                            }
+                        )
+                        .padding(horizontal = Dimens.spacing12, vertical = Dimens.spacing8),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.Center,
+                    ) {
+                        Text(
+                            text = role.displayName,
+                            style = AppTypography.bodyLarge.copy(
+                                fontWeight = FontWeight.Medium,
+                                fontSize = 15.sp,
+                                lineHeight = 18.sp,
+                                color = Color.White,
+                            ),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Spacer(modifier = Modifier.height(Dimens.spacing2))
+                        Text(
+                            text = role.description,
+                            style = AppGlassTypography.caption,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.width(Dimens.spacing8))
+
+                    Icon(
+                        imageVector = Icons.Outlined.KeyboardArrowDown,
+                        contentDescription = "Select role",
+                        tint = EuthopiarColors.TextWhite72,
+                        modifier = Modifier
+                            .size(Dimens.iconM)
+                            .graphicsLayer { rotationZ = chevronRotation },
+                    )
+                }
+
+                if (roleDropdownExpanded) {
+                    val dropdownAnim = remember { Animatable(if (reduceMotion) 1f else 0f) }
+                    LaunchedEffect(roleDropdownExpanded, reduceMotion) {
+                        if (reduceMotion) {
+                            dropdownAnim.snapTo(1f)
+                        } else {
+                            dropdownAnim.snapTo(0f)
+                            dropdownAnim.animateTo(1f, animationSpec = EuthopiarMotionTokens.SpringDialogScale)
+                        }
+                    }
+
+                    Popup(
+                        alignment = Alignment.TopStart,
+                        offset = IntOffset(0, with(LocalDensity.current) { 60.dp.roundToPx() }),
+                        onDismissRequest = { roleDropdownExpanded = false },
+                        properties = PopupProperties(focusable = true),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .widthIn(max = 440.dp)
+                                .fillMaxWidth()
+                                .graphicsLayer {
+                                    val p = dropdownAnim.value
+                                    val s = EuthopiarMotionTokens.PopoverInitialScale +
+                                        (1f - EuthopiarMotionTokens.PopoverInitialScale) * p
+                                    scaleX = s
+                                    scaleY = s
+                                    alpha = p
+                                    transformOrigin = TransformOrigin(0.5f, 0f)
+                                }
+                                .euthopiarGlassCard(
+                                    shape = ShapeM,
+                                    useSpecularBrush = true
+                                )
+                                .padding(vertical = Dimens.spacing4),
+                        ) {
+                            Column {
+                                ProfileType.entries.forEachIndexed { index, option ->
+                                    val isSelected = role == option
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .defaultMinSize(minHeight = Dimens.minTouchTarget)
+                                            .pressable(
+                                                scaleDown = 0.98f,
+                                                onClick = {
+                                                    onRoleChange(option)
+                                                    onKidsChange(option == ProfileType.KIDS)
+                                                    roleDropdownExpanded = false
+                                                }
+                                            )
+                                            .padding(horizontal = Dimens.spacing12, vertical = Dimens.spacing12),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = option.displayName,
+                                                style = AppTypography.bodyLarge.copy(
+                                                    fontWeight = FontWeight.Medium,
+                                                    fontSize = 15.sp,
+                                                    color = Color.White,
+                                                ),
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                            Text(
+                                                text = option.description,
+                                                style = AppGlassTypography.caption,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+
+                                        if (isSelected) {
+                                            Spacer(modifier = Modifier.width(Dimens.spacing12))
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(20.dp)
+                                                    .clip(CircleShape)
+                                                    .background(Color.White),
+                                                contentAlignment = Alignment.Center,
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Outlined.Check,
+                                                    contentDescription = "Selected",
+                                                    tint = EuthopiarColors.TextDark,
+                                                    modifier = Modifier.size(Dimens.iconXS),
+                                                )
+                                            }
+                                        }
+                                    }
+
+                                    if (index < ProfileType.entries.size - 1) {
+                                        HorizontalDivider(
+                                            thickness = Dimens.HairlineWidth,
+                                            color = EuthopiarColors.HairlineDivider,
+                                            modifier = Modifier.padding(horizontal = Dimens.spacing12),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(Dimens.spacing24))
+
+            HorizontalDivider(
+                thickness = Dimens.HairlineWidth,
+                color = EuthopiarColors.HairlineDivider,
+            )
+
+            // Kids Profile Toggle
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = Dimens.minTouchTarget)
+                    .clip(ShapeM)
+                    .pressable(
+                        scaleDown = 0.98f,
+                        onClick = {
+                            toggleView.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+                            val next = !isKids
+                            onKidsChange(next)
+                            onRoleChange(if (next) ProfileType.KIDS else ProfileType.STANDARD)
+                        }
+                    )
+                    .padding(horizontal = Dimens.spacing8, vertical = Dimens.spacing12),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Kids profile",
+                        style = AppTypography.bodyLarge.copy(
+                            fontWeight = FontWeight.Medium,
+                            fontSize = 15.sp,
+                            lineHeight = 18.sp,
+                            color = Color.White,
+                        ),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Spacer(modifier = Modifier.height(Dimens.spacing2))
+                    Text(
+                        text = "Curate content for younger viewers",
+                        style = AppGlassTypography.caption,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+
+                Spacer(modifier = Modifier.width(Dimens.spacing12))
+
+                ProfileGlassToggle(
+                    checked = isKids,
+                    onCheckedChange = { checked ->
+                        toggleView.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+                        onKidsChange(checked)
+                        onRoleChange(if (checked) ProfileType.KIDS else ProfileType.STANDARD)
+                    },
+                )
+            }
+
+            HorizontalDivider(
+                thickness = Dimens.HairlineWidth,
+                color = EuthopiarColors.HairlineDivider,
+            )
+
+            // PIN Lock Toggle
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = Dimens.minTouchTarget)
+                    .clip(ShapeM)
+                    .pressable(
+                        scaleDown = 0.98f,
+                        onClick = {
+                            toggleView.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+                            if (!isPinSet) {
+                                showPinCreator = true
+                            } else {
+                                onPinChange(null, null)
+                            }
+                        }
+                    )
+                    .padding(horizontal = Dimens.spacing8, vertical = Dimens.spacing12),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "PIN lock",
+                        style = AppTypography.bodyLarge.copy(
+                            fontWeight = FontWeight.Medium,
+                            fontSize = 15.sp,
+                            lineHeight = 18.sp,
+                            color = Color.White,
+                        ),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Spacer(modifier = Modifier.height(Dimens.spacing2))
+                    Text(
+                        text = "Require a 4-digit PIN to switch in",
+                        style = AppGlassTypography.caption,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+
+                Spacer(modifier = Modifier.width(Dimens.spacing12))
+
+                ProfileGlassToggle(
+                    checked = isPinSet,
+                    onCheckedChange = { checked ->
+                        toggleView.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+                        if (checked) {
+                            showPinCreator = true
+                        } else {
+                            onPinChange(null, null)
+                        }
+                    },
+                )
+            }
+
+            AnimatedVisibility(
+                visible = isPinSet,
+                enter = if (reduceMotion) fadeIn(snap()) else fadeIn() + expandVertically(),
+                exit = if (reduceMotion) fadeOut(snap()) else fadeOut() + shrinkVertically(),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = Dimens.spacing12),
+                    horizontalArrangement = Arrangement.spacedBy(Dimens.spacing12),
+                ) {
+                    ProfileGlassPill(
+                        text = "Change PIN",
+                        onClick = { showPinCreator = true },
+                        visualHeight = Dimens.spacing32,
+                        fontSize = 12,
+                    )
+
+                    ProfileGlassPill(
+                        text = "Remove PIN",
+                        onClick = { onPinChange(null, null) },
+                        visualHeight = Dimens.spacing32,
+                        fontSize = 12,
+                    )
+                }
+            }
+        }
+    }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
             .imePadding(),
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .adaptiveHorizontalSafePadding(baseStart = 20.dp, baseEnd = 20.dp, includeRailClearance = false),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
+        if (windowDims.isWideViewport) {
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .adaptiveHorizontalSafePadding(baseStart = Dimens.spacing24, baseEnd = Dimens.spacing24, includeRailClearance = false)
+                    .padding(bottom = Dimens.spacing96),
+                horizontalArrangement = Arrangement.Center,
+            ) {
+                Row(
+                    modifier = Modifier
+                        .widthIn(max = Dimens.maxWideContentWidth)
+                        .fillMaxSize(),
+                    horizontalArrangement = Arrangement.spacedBy(Dimens.spacing32),
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .verticalScroll(rememberScrollState()),
+                    ) {
+                        Spacer(modifier = Modifier.height(Dimens.spacing12))
+                        Text(
+                            text = "Your profile.",
+                            style = headlineStyle,
+                            modifier = Modifier.semantics { heading() },
+                        )
+                        Spacer(modifier = Modifier.height(Dimens.spacing8))
+                        Text(
+                            text = "Pick an avatar and a name for your personal watchlists.",
+                            style = AppGlassTypography.body.copy(color = EuthopiarColors.TextWhite54),
+                        )
+                        Spacer(modifier = Modifier.height(Dimens.spacing20))
+                        avatarSection()
+                    }
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .verticalScroll(rememberScrollState()),
+                    ) {
+                        Spacer(modifier = Modifier.height(Dimens.spacing12))
+                        fieldsSection()
+                    }
+                }
+            }
+        } else {
             Column(
                 modifier = Modifier
-                    .widthIn(max = 480.dp)
-                    .fillMaxWidth(),
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .adaptiveHorizontalSafePadding(baseStart = Dimens.spacing20, baseEnd = Dimens.spacing20, includeRailClearance = false),
+                horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Spacer(modifier = Modifier.height(14.dp))
-
-                // Small label above headline
-                Text(
-                    text = "STEP 2",
-                    style = TextStyle(
-                        fontFamily = AppFontFamily,
-                        fontWeight = FontWeight.Medium,
-                        fontSize = 11.sp,
-                        lineHeight = 14.sp,
-                        letterSpacing = 0.10.em,
-                        color = OnboardingTokens.TextMuted45,
-                    ),
-                )
-
-                Spacer(modifier = Modifier.height(8.dp))
-
-                // Main Headline: 40 sp Medium with Apple/Emil negative optical tracking
-                Text(
-                    text = "Your profile.",
-                    style = TextStyle(
-                        fontFamily = AppFontFamily,
-                        fontWeight = FontWeight.Medium,
-                        fontSize = 40.sp,
-                        lineHeight = 40.sp,
-                        letterSpacing = (-0.03).em,
-                        color = Color.White,
-                    ),
-                    modifier = Modifier.semantics { heading() },
-                )
-
-                Spacer(modifier = Modifier.height(8.dp))
-
-                Text(
-                    text = "Pick an avatar and a name for your personal watchlists.",
-                    style = TextStyle(
-                        fontFamily = AppFontFamily,
-                        fontWeight = FontWeight.Normal,
-                        fontSize = 14.sp,
-                        lineHeight = 20.sp,
-                        color = OnboardingTokens.TextMuted55,
-                    ),
-                )
-
-                Spacer(modifier = Modifier.height(24.dp))
-
-                // 1. Live Preview Row (Avatar with thin ring + live name + chip)
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    AvatarWithThinRing(
-                        avatarId = avatarId,
-                        avatarSize = 62.dp,
-                        ringGap = 5.dp,
-                        ringBorderWidth = 0.5.dp,
-                        ringColor = Color.White.copy(alpha = 0.16f),
-                    )
-
-                    Spacer(modifier = Modifier.width(16.dp))
-
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.Center,
-                    ) {
-                        Text(
-                            text = if (profileName.isBlank()) "Profile name" else profileName.trim(),
-                            style = TextStyle(
-                                fontFamily = AppFontFamily,
-                                fontWeight = FontWeight.Medium,
-                                fontSize = 20.sp,
-                                lineHeight = 24.sp,
-                                color = if (profileName.isBlank()) Color.White.copy(alpha = 0.40f) else Color.White,
-                            ),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-
-                        Spacer(modifier = Modifier.height(6.dp))
-
-                        ProfileGlassChip(
-                            text = if (isKids) "Kids" else role.displayName,
-                            showLockIcon = isPinSet,
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(24.dp))
-
-                // 2. Avatar Picker Section
-                Text(
-                    text = "CHOOSE AVATAR",
-                    style = TextStyle(
-                        fontFamily = AppFontFamily,
-                        fontWeight = FontWeight.Medium,
-                        fontSize = 11.sp,
-                        lineHeight = 14.sp,
-                        letterSpacing = 0.08.em,
-                        color = OnboardingTokens.TextMuted45,
-                    ),
-                )
-
-                Spacer(modifier = Modifier.height(8.dp))
-
-                HorizontalDivider(
-                    thickness = OnboardingTokens.HairlineWidth,
-                    color = OnboardingTokens.HairlineDivider,
-                )
-
-                Spacer(modifier = Modifier.height(14.dp))
-
-                val allAvatarItems = defaultAvatarPresets
-                val isCustomAvatarSelected = avatarId.startsWith("custom:")
-
                 Column(
-                    verticalArrangement = Arrangement.spacedBy(14.dp),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    // Row 1: First 5 Presets
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        for (i in 0 until minOf(5, allAvatarItems.size)) {
-                            val preset = allAvatarItems[i]
-                            val isSelected = avatarId == preset.id
-                            Box(
-                                modifier = Modifier.size(52.dp),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                AvatarWithThinRing(
-                                    avatarId = preset.id,
-                                    avatarSize = 48.dp,
-                                    ringGap = 2.dp,
-                                    isSelected = isSelected,
-                                    showSelectedCheck = false,
-                                    isAvatarOption = true,
-                                    onClick = {
-                                        onAvatarIdChange(preset.id)
-                                        validationError = null
-                                    },
-                                )
-                            }
-                        }
-                    }
-
-                    // Row 2: Remaining presets + custom photo tile
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        for (i in 5 until allAvatarItems.size) {
-                            val preset = allAvatarItems[i]
-                            val isSelected = avatarId == preset.id
-                            Box(
-                                modifier = Modifier.size(52.dp),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                AvatarWithThinRing(
-                                    avatarId = preset.id,
-                                    avatarSize = 48.dp,
-                                    ringGap = 2.dp,
-                                    isSelected = isSelected,
-                                    showSelectedCheck = false,
-                                    isAvatarOption = true,
-                                    onClick = {
-                                        onAvatarIdChange(preset.id)
-                                        validationError = null
-                                    },
-                                )
-                            }
-                        }
-
-                        // Custom Photo Upload Tile
-                        Box(
-                            modifier = Modifier.size(52.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            if (isCustomAvatarSelected) {
-                                AvatarWithThinRing(
-                                    avatarId = avatarId,
-                                    avatarSize = 48.dp,
-                                    ringGap = 2.dp,
-                                    isSelected = true,
-                                    showSelectedCheck = false,
-                                    isAvatarOption = true,
-                                    onClick = { galleryLauncher.launch("image/*") },
-                                )
-                            } else {
-                                DashedCircleButton(
-                                    size = 48.dp,
-                                    iconSize = 20.dp,
-                                    contentDescription = "Upload custom photo",
-                                    onClick = { galleryLauncher.launch("image/*") },
-                                )
-                            }
-                        }
-
-                        // 5th Slot spacer for alignment
-                        Box(
-                            modifier = Modifier.size(52.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            if (isCustomAvatarSelected) {
-                                DashedCircleButton(
-                                    size = 48.dp,
-                                    iconSize = 20.dp,
-                                    contentDescription = "Upload new custom photo",
-                                    onClick = { galleryLauncher.launch("image/*") },
-                                )
-                            } else {
-                                Spacer(modifier = Modifier.size(52.dp))
-                            }
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(24.dp))
-
-                // 3. Profile Name Input Field
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = "PROFILE NAME",
-                        style = TextStyle(
-                            fontFamily = AppFontFamily,
-                            fontWeight = FontWeight.Medium,
-                            fontSize = 11.sp,
-                            lineHeight = 14.sp,
-                            letterSpacing = 0.08.em,
-                            color = OnboardingTokens.TextMuted45,
-                        ),
-                    )
-
-                    Text(
-                        text = "${profileName.length}/20",
-                        style = TextStyle(
-                            fontFamily = AppFontFamily,
-                            fontWeight = FontWeight.Normal,
-                            fontSize = 11.sp,
-                            color = OnboardingTokens.TextMuted45,
-                        ),
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(10.dp))
-
-                val fieldBorderColor by animateColorAsState(
-                    targetValue = when {
-                        validationError != null -> Color.White.copy(alpha = 0.70f)
-                        isNameFocused -> Color.White.copy(alpha = 0.40f)
-                        else -> OnboardingTokens.GlassHairlineBorder
-                    },
-                    animationSpec = tween(150),
-                    label = "nameFieldBorder"
-                )
-
-                Box(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .graphicsLayer { translationX = shakeOffset.value }
-                        .height(48.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(OnboardingTokens.GlassFill)
-                        .border(OnboardingTokens.HairlineWidth, fieldBorderColor, RoundedCornerShape(12.dp))
-                        .padding(horizontal = 14.dp),
-                    contentAlignment = Alignment.CenterStart,
+                        .widthIn(max = 480.dp)
+                        .fillMaxWidth(),
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxSize(),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Box(
-                            modifier = Modifier.weight(1f),
-                            contentAlignment = Alignment.CenterStart,
-                        ) {
-                            if (profileName.isEmpty()) {
-                                Text(
-                                    text = "Living Room",
-                                    style = TextStyle(
-                                        fontFamily = AppFontFamily,
-                                        fontWeight = FontWeight.Normal,
-                                        fontSize = 15.sp,
-                                        color = Color.White.copy(alpha = 0.40f),
-                                    ),
-                                )
-                            }
-                            BasicTextField(
-                                value = profileName,
-                                onValueChange = {
-                                    if (it.length <= 20) {
-                                        onProfileNameChange(it)
-                                        if (validationError != null) validationError = null
-                                    }
-                                },
-                                singleLine = true,
-                                textStyle = TextStyle(
-                                    fontFamily = AppFontFamily,
-                                    fontWeight = FontWeight.Normal,
-                                    fontSize = 15.sp,
-                                    color = Color.White,
-                                ),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .onFocusChanged { isNameFocused = it.isFocused },
-                            )
-                        }
-
-                        AnimatedVisibility(
-                            visible = profileName.isNotEmpty(),
-                            enter = scaleIn(initialScale = 0.92f, animationSpec = EuthopiarMotionTokens.SpringMicro) + fadeIn(tween(150)),
-                            exit = scaleOut(targetScale = 0.92f) + fadeOut(tween(120))
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(44.dp)
-                                    .pressable(
-                                        scaleDown = 0.92f,
-                                        onClickLabel = "Clear text",
-                                        onClick = {
-                                            onProfileNameChange("")
-                                            validationError = null
-                                        }
-                                    ),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(24.dp)
-                                        .clip(CircleShape)
-                                        .background(Color.White.copy(alpha = 0.12f)),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.Close,
-                                        contentDescription = "Clear",
-                                        tint = Color.White.copy(alpha = 0.70f),
-                                        modifier = Modifier.size(14.dp),
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // Inline validation error in white 70% (NEVER RED)
-                if (validationError != null) {
-                    Spacer(modifier = Modifier.height(4.dp))
+                    Spacer(modifier = Modifier.height(Dimens.spacing12))
                     Text(
-                        text = validationError ?: "",
-                        style = TextStyle(
-                            fontFamily = AppFontFamily,
-                            fontWeight = FontWeight.Normal,
-                            fontSize = 12.sp,
-                            color = OnboardingTokens.TextMuted70,
-                        ),
-                        modifier = Modifier.padding(start = 4.dp),
+                        text = "Your profile.",
+                        style = headlineStyle,
+                        modifier = Modifier.semantics { heading() },
                     )
-                }
-
-                Spacer(modifier = Modifier.height(24.dp))
-
-                // 4. Role Selection Field
-                Text(
-                    text = "PROFILE ROLE",
-                    style = TextStyle(
-                        fontFamily = AppFontFamily,
-                        fontWeight = FontWeight.Medium,
-                        fontSize = 11.sp,
-                        lineHeight = 14.sp,
-                        letterSpacing = 0.08.em,
-                        color = OnboardingTokens.TextMuted45,
-                    ),
-                )
-
-                Spacer(modifier = Modifier.height(10.dp))
-
-                val chevronRotation by animateFloatAsState(
-                    targetValue = if (roleDropdownExpanded) 180f else 0f,
-                    animationSpec = if (reduceMotion) tween(0) else tween(200, easing = FastOutSlowInEasing),
-                    label = "chevronRot",
-                )
-
-                Box(modifier = Modifier.fillMaxWidth()) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(56.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(OnboardingTokens.GlassFill)
-                            .border(OnboardingTokens.HairlineWidth, OnboardingTokens.GlassHairlineBorder, RoundedCornerShape(12.dp))
-                            .pressable(
-                                scaleDown = 0.98f,
-                                onClick = {
-                                    focusManager.clearFocus()
-                                    roleDropdownExpanded = !roleDropdownExpanded
-                                }
-                            )
-                            .padding(horizontal = 14.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.Center,
-                        ) {
-                            Text(
-                                text = role.displayName,
-                                style = TextStyle(
-                                    fontFamily = AppFontFamily,
-                                    fontWeight = FontWeight.Medium,
-                                    fontSize = 15.sp,
-                                    lineHeight = 18.sp,
-                                    color = Color.White,
-                                ),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                text = role.description,
-                                style = TextStyle(
-                                    fontFamily = AppFontFamily,
-                                    fontWeight = FontWeight.Normal,
-                                    fontSize = 12.sp,
-                                    lineHeight = 15.sp,
-                                    color = OnboardingTokens.TextMuted50,
-                                ),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-
-                        Icon(
-                            imageVector = Icons.Outlined.KeyboardArrowDown,
-                            contentDescription = "Select role",
-                            tint = Color.White.copy(alpha = 0.60f),
-                            modifier = Modifier
-                                .size(20.dp)
-                                .graphicsLayer { rotationZ = chevronRotation },
-                        )
-                    }
-
-                    if (roleDropdownExpanded) {
-                        val dropdownAnim = remember { androidx.compose.animation.core.Animatable(0f) }
-                        LaunchedEffect(roleDropdownExpanded) {
-                            dropdownAnim.snapTo(0f)
-                            dropdownAnim.animateTo(1f, animationSpec = EuthopiarMotionTokens.SpringSheet)
-                        }
-
-                        Popup(
-                            alignment = Alignment.TopStart,
-                            offset = IntOffset(0, with(LocalDensity.current) { 60.dp.roundToPx() }),
-                            onDismissRequest = { roleDropdownExpanded = false },
-                            properties = PopupProperties(focusable = true),
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .widthIn(max = 440.dp)
-                                    .fillMaxWidth()
-                                    .graphicsLayer {
-                                        val p = dropdownAnim.value
-                                        scaleX = 0.95f + 0.05f * p
-                                        scaleY = 0.95f + 0.05f * p
-                                        alpha = p
-                                        transformOrigin = TransformOrigin(0.5f, 0f)
-                                    }
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(
-                                        if (isAmoled) ProfileGlassTokens.AmoledBackground else ProfileGlassTokens.SheetGlassFallback
-                                    )
-                                    .border(OnboardingTokens.HairlineWidth, OnboardingTokens.GlassHairlineBorder, RoundedCornerShape(12.dp))
-                                    .padding(vertical = 4.dp),
-                            ) {
-                                Column {
-                                    ProfileType.entries.forEachIndexed { index, option ->
-                                        val isSelected = role == option
-                                        Row(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .pressable(
-                                                    scaleDown = 0.98f,
-                                                    onClick = {
-                                                        onRoleChange(option)
-                                                        onKidsChange(option == ProfileType.KIDS)
-                                                        roleDropdownExpanded = false
-                                                    }
-                                                )
-                                                .padding(horizontal = 14.dp, vertical = 12.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                        ) {
-                                            Column(modifier = Modifier.weight(1f)) {
-                                                Text(
-                                                    text = option.displayName,
-                                                    style = TextStyle(
-                                                        fontFamily = AppFontFamily,
-                                                        fontWeight = FontWeight.Medium,
-                                                        fontSize = 15.sp,
-                                                        color = Color.White,
-                                                    ),
-                                                )
-                                                Text(
-                                                    text = option.description,
-                                                    style = TextStyle(
-                                                        fontFamily = AppFontFamily,
-                                                        fontWeight = FontWeight.Normal,
-                                                        fontSize = 12.sp,
-                                                        color = OnboardingTokens.TextMuted50,
-                                                    ),
-                                                )
-                                            }
-
-                                            if (isSelected) {
-                                                Box(
-                                                    modifier = Modifier
-                                                        .size(20.dp)
-                                                        .clip(CircleShape)
-                                                        .background(Color.White),
-                                                    contentAlignment = Alignment.Center,
-                                                ) {
-                                                    Icon(
-                                                        imageVector = Icons.Outlined.Check,
-                                                        contentDescription = "Selected",
-                                                        tint = OnboardingTokens.TextDarkButton,
-                                                        modifier = Modifier.size(13.dp),
-                                                    )
-                                                }
-                                            }
-                                        }
-
-                                        if (index < ProfileType.entries.size - 1) {
-                                            HorizontalDivider(
-                                                thickness = OnboardingTokens.HairlineWidth,
-                                                color = OnboardingTokens.HairlineDivider,
-                                                modifier = Modifier.padding(horizontal = 14.dp),
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(24.dp))
-
-                // 5. Hairline Divided Toggle Rows
-                HorizontalDivider(
-                    thickness = OnboardingTokens.HairlineWidth,
-                    color = OnboardingTokens.HairlineDivider,
-                )
-
-                val toggleView = LocalView.current
-
-                // Kids Profile Toggle
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .pressable(
-                            scaleDown = 0.98f,
-                            onClick = {
-                                toggleView.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
-                                val next = !isKids
-                                onKidsChange(next)
-                                onRoleChange(if (next) ProfileType.KIDS else ProfileType.STANDARD)
-                            }
-                        )
-                        .padding(horizontal = 8.dp, vertical = 12.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Kids profile",
-                            style = TextStyle(
-                                fontFamily = AppFontFamily,
-                                fontWeight = FontWeight.Medium,
-                                fontSize = 15.sp,
-                                lineHeight = 18.sp,
-                                color = Color.White,
-                            ),
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = "Curate content for younger viewers",
-                            style = TextStyle(
-                                fontFamily = AppFontFamily,
-                                fontWeight = FontWeight.Normal,
-                                fontSize = 12.sp,
-                                lineHeight = 15.sp,
-                                color = OnboardingTokens.TextMuted50,
-                            ),
-                        )
-                    }
-
-                    ProfileGlassToggle(
-                        checked = isKids,
-                        onCheckedChange = { checked ->
-                            toggleView.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
-                            onKidsChange(checked)
-                            onRoleChange(if (checked) ProfileType.KIDS else ProfileType.STANDARD)
-                        },
+                    Spacer(modifier = Modifier.height(Dimens.spacing8))
+                    Text(
+                        text = "Pick an avatar and a name for your personal watchlists.",
+                        style = AppGlassTypography.body.copy(color = EuthopiarColors.TextWhite54),
                     )
+                    Spacer(modifier = Modifier.height(Dimens.spacing24))
+                    avatarSection()
+                    Spacer(modifier = Modifier.height(Dimens.spacing24))
+                    fieldsSection()
+                    Spacer(modifier = Modifier.height(Dimens.spacing96))
                 }
-
-                HorizontalDivider(
-                    thickness = OnboardingTokens.HairlineWidth,
-                    color = OnboardingTokens.HairlineDivider,
-                )
-
-                // PIN Lock Toggle
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .pressable(
-                            scaleDown = 0.98f,
-                            onClick = {
-                                toggleView.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
-                                if (!isPinSet) {
-                                    showPinCreator = true
-                                } else {
-                                    onPinChange(null, null)
-                                }
-                            }
-                        )
-                        .padding(horizontal = 8.dp, vertical = 12.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "PIN lock",
-                            style = TextStyle(
-                                fontFamily = AppFontFamily,
-                                fontWeight = FontWeight.Medium,
-                                fontSize = 15.sp,
-                                lineHeight = 18.sp,
-                                color = Color.White,
-                            ),
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = "Require a 4-digit PIN to switch in",
-                            style = TextStyle(
-                                fontFamily = AppFontFamily,
-                                fontWeight = FontWeight.Normal,
-                                fontSize = 12.sp,
-                                lineHeight = 15.sp,
-                                color = OnboardingTokens.TextMuted50,
-                            ),
-                        )
-                    }
-
-                    ProfileGlassToggle(
-                        checked = isPinSet,
-                        onCheckedChange = { checked ->
-                            toggleView.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
-                            if (checked) {
-                                showPinCreator = true
-                            } else {
-                                onPinChange(null, null)
-                            }
-                        },
-                    )
-                }
-
-                AnimatedVisibility(
-                    visible = isPinSet,
-                    enter = fadeIn() + expandVertically(),
-                    exit = fadeOut() + shrinkVertically(),
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(bottom = 12.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        ProfileGlassPill(
-                            text = "Change PIN",
-                            onClick = { showPinCreator = true },
-                            visualHeight = 32.dp,
-                            fontSize = 12,
-                        )
-
-                        ProfileGlassPill(
-                            text = "Remove PIN",
-                            onClick = { onPinChange(null, null) },
-                            visualHeight = 32.dp,
-                            fontSize = 12,
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(90.dp)) // Extra space for pinned footer
             }
         }
 
@@ -1474,8 +1470,8 @@ private fun OnboardingPage2Profile(
                     ),
                 )
                 .navigationBarsPadding()
-                .adaptiveHorizontalSafePadding(baseStart = 20.dp, baseEnd = 20.dp, includeRailClearance = false)
-                .padding(vertical = 16.dp),
+                .adaptiveHorizontalSafePadding(baseStart = Dimens.spacing20, baseEnd = Dimens.spacing20, includeRailClearance = false)
+                .padding(vertical = Dimens.spacing16),
             contentAlignment = Alignment.Center,
         ) {
             Box(modifier = Modifier.widthIn(max = 480.dp).fillMaxWidth()) {
@@ -1487,7 +1483,6 @@ private fun OnboardingPage2Profile(
         }
     }
 
-    // PIN Creator Dialog
     if (showPinCreator) {
         PinCreatorDialog(
             onDismissRequest = { showPinCreator = false },
@@ -1498,7 +1493,6 @@ private fun OnboardingPage2Profile(
         )
     }
 
-    // Custom Avatar Crop Dialog
     pendingCropBitmap?.let { bmp ->
         DetroitCircleCropDialog(
             sourceBitmap = bmp,
@@ -1569,462 +1563,472 @@ private fun OnboardingPage3Customize(
     previewItems: List<ShowcasePosterItem> = ShowcaseRowTop.take(5),
     isLoadingPosters: Boolean = false,
 ) {
-    val pageBgColor = if (isAmoled) OnboardingTokens.AmoledBackground else OnboardingTokens.DarkBackground
+    val reduceMotion = LocalReduceMotion.current
+    val windowDims = rememberWindowDimensions()
+    val pageBgColor = if (isAmoled) EuthopiarColors.AmoledBackground else EuthopiarColors.Background
 
     val posterDescription = when (selectedCardScale) {
         CardScaleMode.FLAGSHIP -> "Large posters, two per row"
-        CardScaleMode.BALANCED -> "Balanced layout with rich breathing room"
-        CardScaleMode.COMPACT -> "Compact grid for maximum catalog density"
+        CardScaleMode.BALANCED -> "Balanced posters, three per row"
+        CardScaleMode.COMPACT -> "Compact grid, more per row"
     }
 
     val appearanceDescription = if (isAmoled) {
         "Pure black. Best on OLED screens."
     } else {
-        "Dark with a soft glow."
+        "Dark with a subtle atmospheric wash."
     }
 
-    Box(
-        modifier = Modifier.fillMaxSize(),
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .adaptiveHorizontalSafePadding(baseStart = 20.dp, baseEnd = 20.dp, includeRailClearance = false),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
+    val headlineStyle = TextStyle(
+        fontFamily = AppFontFamily,
+        fontWeight = FontWeight.Medium,
+        fontSize = if (windowDims.isCompactHeight) 32.sp else 40.sp,
+        lineHeight = if (windowDims.isCompactHeight) 34.sp else 40.sp,
+        letterSpacing = (-0.03).em,
+        color = Color.White,
+    )
+
+    val controlsColumn: @Composable () -> Unit = {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            // Content Region Choice Block
             Column(
                 modifier = Modifier
-                    .widthIn(max = 480.dp)
-                    .fillMaxWidth(),
+                    .fillMaxWidth()
+                    .padding(vertical = Dimens.spacing8),
             ) {
-                Spacer(modifier = Modifier.height(14.dp))
-
-                // Small label above headline
-                Text(
-                    text = "STEP 3",
-                    style = TextStyle(
-                        fontFamily = AppFontFamily,
-                        fontWeight = FontWeight.Medium,
-                        fontSize = 11.sp,
-                        lineHeight = 14.sp,
-                        letterSpacing = 0.10.em,
-                        color = OnboardingTokens.TextMuted45,
-                    ),
-                )
-
-                Spacer(modifier = Modifier.height(8.dp))
-
-                // Big Headline: 40 sp Medium, 2 lines
-                Text(
-                    text = "Make it\nyours.",
-                    style = TextStyle(
-                        fontFamily = AppFontFamily,
-                        fontWeight = FontWeight.Medium,
-                        fontSize = 40.sp,
-                        lineHeight = 40.sp,
-                        letterSpacing = (-0.03).em,
-                        color = Color.White,
-                    ),
-                    modifier = Modifier.semantics { heading() },
-                )
-
-                Spacer(modifier = Modifier.height(10.dp))
-
-                Text(
-                    text = "Change any of this later in Settings.",
-                    style = TextStyle(
-                        fontFamily = AppFontFamily,
-                        fontWeight = FontWeight.Normal,
-                        fontSize = 13.sp,
-                        lineHeight = 18.sp,
-                        color = OnboardingTokens.TextMuted50,
-                    ),
-                )
-
-                Spacer(modifier = Modifier.height(20.dp))
-
-                // LIVE PREVIEW CARD (Fixed 160 dp height for poster stage, glass card)
-                OnboardingLivePreviewCard(
-                    cardScale = selectedCardScale,
-                    isAmoled = isAmoled,
-                    hazeState = hazeState,
-                    selectedRegionPreset = selectedRegionPreset,
-                    previewItems = previewItems,
-                    isLoading = isLoadingPosters,
-                )
-
-                Spacer(modifier = Modifier.height(22.dp))
-
-                // HERO CHOICE BLOCK 1: CONTENT REGION (Primary Home Screen Curation Decision)
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 10.dp),
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = "CONTENT REGION",
-                            style = TextStyle(
-                                fontFamily = AppFontFamily,
-                                fontWeight = FontWeight.Medium,
-                                fontSize = 11.sp,
-                                lineHeight = 14.sp,
-                                letterSpacing = 0.10.em,
-                                color = OnboardingTokens.TextMuted45,
-                            ),
-                        )
-
-                        // Active Region Badge Pill
-                        Box(
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .background(Color.White.copy(alpha = 0.10f))
-                                .border(0.5.dp, Color.White.copy(alpha = 0.20f), CircleShape)
-                                .padding(horizontal = 10.dp, vertical = 3.dp),
-                        ) {
-                            Text(
-                                text = "${getRegionCode(selectedRegionPreset)} · ${selectedRegionPreset.cleanName}",
-                                style = TextStyle(
-                                    fontFamily = AppFontFamily,
-                                    fontWeight = FontWeight.Medium,
-                                    fontSize = 11.sp,
-                                    color = Color.White,
-                                ),
-                            )
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(6.dp))
-
                     Text(
-                        text = "Shapes what movies, series, and regional cinema appear on your home feed.",
-                        style = TextStyle(
-                            fontFamily = AppFontFamily,
-                            fontWeight = FontWeight.Normal,
-                            fontSize = 13.sp,
-                            lineHeight = 18.sp,
-                            color = OnboardingTokens.TextMuted55,
-                        ),
+                        text = "Content region",
+                        style = AppGlassTypography.sectionLabel,
+                        modifier = Modifier.weight(1f, fill = false),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
 
-                    Spacer(modifier = Modifier.height(14.dp))
+                    Spacer(modifier = Modifier.width(Dimens.spacing8))
 
-                    // Region Category Filter Chips
-                    var regionFilter by remember { mutableStateOf("Popular") }
-                    val filterTabs = listOf("Popular", "India & Regional", "International", "All")
-
-                    Row(
+                    Box(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            .clip(CircleShape)
+                            .background(EuthopiarColors.SurfaceElevated)
+                            .border(Dimens.HairlineWidth, EuthopiarColors.HairlineBorder, CircleShape)
+                            .padding(horizontal = Dimens.spacing12, vertical = Dimens.spacing4),
                     ) {
-                        filterTabs.forEach { tab ->
-                            val isTabSelected = regionFilter == tab
-                            val tabBg by animateColorAsState(
-                                targetValue = if (isTabSelected) Color.White else Color.White.copy(alpha = 0.06f),
-                                animationSpec = tween(120),
-                                label = "regionTabBg_$tab"
-                            )
-                            val tabTextColor by animateColorAsState(
-                                targetValue = if (isTabSelected) OnboardingTokens.TextDarkButton else OnboardingTokens.TextMuted70,
-                                animationSpec = tween(120),
-                                label = "regionTabText_$tab"
-                            )
+                        Text(
+                            text = selectedRegionPreset.cleanName,
+                            style = AppTypography.labelSmall.copy(
+                                fontWeight = FontWeight.Medium,
+                                color = Color.White,
+                            ),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
 
+                Spacer(modifier = Modifier.height(Dimens.spacing8))
+
+                Text(
+                    text = "Shapes what movies, series, and regional cinema appear on your home feed.",
+                    style = AppGlassTypography.caption.copy(color = EuthopiarColors.TextWhite54),
+                )
+
+                Spacer(modifier = Modifier.height(Dimens.spacing12))
+
+                var regionFilter by remember { mutableStateOf("Popular") }
+                val filterTabs = listOf("Popular", "India & Regional", "International", "All")
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(Dimens.spacing8),
+                ) {
+                    filterTabs.forEach { tab ->
+                        val isTabSelected = regionFilter == tab
+                        val tabBg by animateColorAsState(
+                            targetValue = if (isTabSelected) Color.White else EuthopiarColors.SurfaceSubtle,
+                            animationSpec = if (reduceMotion) snap() else tween(Motion.DurationMicro),
+                            label = "regionTabBg_$tab"
+                        )
+                        val tabTextColor by animateColorAsState(
+                            targetValue = if (isTabSelected) EuthopiarColors.TextDark else EuthopiarColors.TextWhite72,
+                            animationSpec = if (reduceMotion) snap() else tween(Motion.DurationMicro),
+                            label = "regionTabText_$tab"
+                        )
+
+                        Box(
+                            modifier = Modifier
+                                .defaultMinSize(minHeight = Dimens.minTouchTarget)
+                                .pressable(
+                                    scaleDown = 0.96f,
+                                    onClick = { regionFilter = tab }
+                                ),
+                            contentAlignment = Alignment.Center,
+                        ) {
                             Box(
                                 modifier = Modifier
-                                    .heightIn(min = 36.dp)
-                                    .clip(RoundedCornerShape(10.dp))
+                                    .heightIn(min = Dimens.chipHeight)
+                                    .clip(ShapeS)
                                     .background(tabBg)
                                     .border(
-                                        0.5.dp,
-                                        if (isTabSelected) Color.White else Color.White.copy(alpha = 0.10f),
-                                        RoundedCornerShape(10.dp)
+                                        Dimens.HairlineWidth,
+                                        if (isTabSelected) Color.White else EuthopiarColors.HairlineDivider,
+                                        ShapeS
                                     )
-                                    .pressable(
-                                        scaleDown = 0.96f,
-                                        onClick = { regionFilter = tab }
-                                    )
-                                    .padding(horizontal = 14.dp, vertical = 6.dp),
+                                    .padding(horizontal = Dimens.spacing12, vertical = Dimens.spacing8),
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Text(
                                     text = tab,
-                                    style = TextStyle(
-                                        fontFamily = AppFontFamily,
+                                    style = AppTypography.labelMedium.copy(
                                         fontWeight = if (isTabSelected) FontWeight.SemiBold else FontWeight.Normal,
-                                        fontSize = 12.sp,
                                         color = tabTextColor,
                                     ),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
                             }
                         }
                     }
+                }
 
-                    Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(Dimens.spacing8))
 
-                    val displayedPresets = remember(regionFilter) {
-                        when (regionFilter) {
-                            "Popular" -> listOf(
-                                ContentRegionPreset.GLOBAL,
-                                ContentRegionPreset.INDIA_ALL,
-                                ContentRegionPreset.NORTH_INDIA_HINDI,
-                                ContentRegionPreset.SOUTH_INDIA_TELUGU,
-                                ContentRegionPreset.UNITED_STATES,
-                                ContentRegionPreset.SOUTH_KOREA,
-                                ContentRegionPreset.JAPAN
-                            )
-                            "India & Regional" -> listOf(
-                                ContentRegionPreset.INDIA_ALL,
-                                ContentRegionPreset.NORTH_INDIA_HINDI,
-                                ContentRegionPreset.SOUTH_INDIA_ALL,
-                                ContentRegionPreset.SOUTH_INDIA_TELUGU,
-                                ContentRegionPreset.SOUTH_INDIA_TAMIL,
-                                ContentRegionPreset.SOUTH_INDIA_MALAYALAM,
-                                ContentRegionPreset.SOUTH_INDIA_KANNADA
-                            )
-                            "International" -> listOf(
-                                ContentRegionPreset.GLOBAL,
-                                ContentRegionPreset.UNITED_STATES,
-                                ContentRegionPreset.UNITED_KINGDOM,
-                                ContentRegionPreset.SOUTH_KOREA,
-                                ContentRegionPreset.JAPAN
-                            )
-                            else -> ContentRegionPreset.entries.toList()
-                        }
+                val displayedPresets = remember(regionFilter) {
+                    when (regionFilter) {
+                        "Popular" -> listOf(
+                            ContentRegionPreset.GLOBAL,
+                            ContentRegionPreset.INDIA_ALL,
+                            ContentRegionPreset.NORTH_INDIA_HINDI,
+                            ContentRegionPreset.SOUTH_INDIA_TELUGU,
+                            ContentRegionPreset.UNITED_STATES,
+                            ContentRegionPreset.SOUTH_KOREA,
+                            ContentRegionPreset.JAPAN
+                        )
+                        "India & Regional" -> listOf(
+                            ContentRegionPreset.INDIA_ALL,
+                            ContentRegionPreset.NORTH_INDIA_HINDI,
+                            ContentRegionPreset.SOUTH_INDIA_ALL,
+                            ContentRegionPreset.SOUTH_INDIA_TELUGU,
+                            ContentRegionPreset.SOUTH_INDIA_TAMIL,
+                            ContentRegionPreset.SOUTH_INDIA_MALAYALAM,
+                            ContentRegionPreset.SOUTH_INDIA_KANNADA
+                        )
+                        "International" -> listOf(
+                            ContentRegionPreset.GLOBAL,
+                            ContentRegionPreset.UNITED_STATES,
+                            ContentRegionPreset.UNITED_KINGDOM,
+                            ContentRegionPreset.SOUTH_KOREA,
+                            ContentRegionPreset.JAPAN
+                        )
+                        else -> ContentRegionPreset.entries.toList()
                     }
+                }
 
-                    // High-contrast, tactile region cards
-                    Column(
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .animateContentSize(animationSpec = spring(dampingRatio = 0.85f, stiffness = 400f)),
-                    ) {
-                        displayedPresets.forEach { preset ->
-                            val isSelected = preset == selectedRegionPreset
-                            val cardBg by animateColorAsState(
-                                targetValue = if (isSelected) Color.White.copy(alpha = 0.12f) else OnboardingTokens.GlassFill,
-                                animationSpec = tween(150),
-                                label = "regionCardBg_${preset.id}"
-                            )
-                            val cardBorder by animateColorAsState(
-                                targetValue = if (isSelected) Color.White.copy(alpha = 0.50f) else OnboardingTokens.GlassHairlineBorder,
-                                animationSpec = tween(150),
-                                label = "regionCardBorder_${preset.id}"
-                            )
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(Dimens.spacing8),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .let { base ->
+                            if (reduceMotion) base
+                            else base.animateContentSize(animationSpec = spring(dampingRatio = 0.85f, stiffness = 400f))
+                        },
+                ) {
+                    displayedPresets.forEach { preset ->
+                        val isSelected = preset == selectedRegionPreset
+                        val cardBg by animateColorAsState(
+                            targetValue = if (isSelected) EuthopiarColors.SurfacePressed else OnboardingTokens.GlassFill,
+                            animationSpec = if (reduceMotion) snap() else tween(Motion.DurationExit, easing = Motion.EaseOutQuint),
+                            label = "regionCardBg_${preset.id}"
+                        )
+                        val cardBorder by animateColorAsState(
+                            targetValue = if (isSelected) Color.White.copy(alpha = 0.50f) else EuthopiarColors.HairlineBorder,
+                            animationSpec = if (reduceMotion) snap() else tween(Motion.DurationExit, easing = Motion.EaseOutQuint),
+                            label = "regionCardBorder_${preset.id}"
+                        )
 
-                            Row(
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = Dimens.minTouchTarget)
+                                .clip(ShapeM)
+                                .background(cardBg)
+                                .border(Dimens.HairlineWidth, cardBorder, ShapeM)
+                                .pressable(
+                                    scaleDown = 0.98f,
+                                    onClick = { onRegionPresetChanged(preset) },
+                                )
+                                .padding(horizontal = Dimens.spacing12, vertical = Dimens.spacing12),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Box(
                                 modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(cardBg)
-                                    .border(0.5.dp, cardBorder, RoundedCornerShape(14.dp))
-                                    .pressable(
-                                        scaleDown = 0.98f,
-                                        onClick = { onRegionPresetChanged(preset) },
+                                    .size(Dimens.spacing32)
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (isSelected) EuthopiarColors.SurfaceSelected else EuthopiarColors.SurfaceSubtle,
+                                        CircleShape
                                     )
-                                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
+                                    .border(
+                                        Dimens.HairlineWidth,
+                                        if (isSelected) EuthopiarColors.HairlineBorderActive else EuthopiarColors.HairlineDivider,
+                                        CircleShape
+                                    ),
+                                contentAlignment = Alignment.Center,
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(36.dp)
-                                        .clip(CircleShape)
-                                        .background(
-                                            Color.White.copy(alpha = if (isSelected) 0.14f else 0.06f),
-                                            CircleShape
-                                        )
-                                        .border(
-                                            0.5.dp,
-                                            Color.White.copy(alpha = if (isSelected) 0.28f else 0.12f),
-                                            CircleShape
-                                        ),
-                                    contentAlignment = Alignment.Center,
+                                Text(
+                                    text = getRegionCode(preset),
+                                    style = AppTypography.labelSmall.copy(
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = Color.White,
+                                    ),
+                                    maxLines = 1,
+                                )
+                            }
+
+                            Spacer(modifier = Modifier.width(Dimens.spacing12))
+
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = preset.displayName,
+                                    style = AppTypography.bodyMedium.copy(
+                                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                                        color = Color.White,
+                                    ),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Spacer(modifier = Modifier.height(Dimens.spacing2))
+                                Text(
+                                    text = preset.subtitle,
+                                    style = AppGlassTypography.caption.copy(
+                                        color = if (isSelected) EuthopiarColors.TextWhite72 else EuthopiarColors.TextWhite54,
+                                    ),
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+
+                            Spacer(modifier = Modifier.width(Dimens.spacing12))
+
+                            Box(
+                                modifier = Modifier
+                                    .size(20.dp)
+                                    .clip(CircleShape)
+                                    .background(if (isSelected) Color.White else Color.Transparent)
+                                    .border(
+                                        width = if (isSelected) 0.dp else Dimens.StrokeWidth,
+                                        color = if (isSelected) Color.Transparent else Color.White.copy(alpha = 0.30f),
+                                        shape = CircleShape
+                                    ),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                androidx.compose.animation.AnimatedVisibility(
+                                    visible = isSelected,
+                                    enter = if (reduceMotion) fadeIn(snap()) else {
+                                        scaleIn(initialScale = 0.90f, animationSpec = EuthopiarMotionTokens.SpringMicro) +
+                                            fadeIn(tween(Motion.DurationExit, easing = Motion.EaseOutQuint))
+                                    },
+                                    exit = if (reduceMotion) fadeOut(snap()) else {
+                                        scaleOut(targetScale = 0.90f) + fadeOut(tween(Motion.DurationMicro))
+                                    },
                                 ) {
-                                    Text(
-                                        text = getRegionCode(preset),
-                                        style = TextStyle(
-                                            fontFamily = AppFontFamily,
-                                            fontSize = 12.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            letterSpacing = 0.6.sp,
-                                            color = Color.White,
-                                        ),
+                                    Icon(
+                                        imageVector = Icons.Outlined.Check,
+                                        contentDescription = "Selected",
+                                        tint = EuthopiarColors.TextDark,
+                                        modifier = Modifier.size(Dimens.iconXS),
                                     )
-                                }
-
-                                Spacer(modifier = Modifier.width(12.dp))
-
-                                Column(
-                                    modifier = Modifier.weight(1f),
-                                ) {
-                                    Text(
-                                        text = preset.displayName,
-                                        style = TextStyle(
-                                            fontFamily = AppFontFamily,
-                                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
-                                            fontSize = 14.sp,
-                                            lineHeight = 18.sp,
-                                            color = Color.White,
-                                        ),
-                                    )
-                                    Spacer(modifier = Modifier.height(2.dp))
-                                    Text(
-                                        text = preset.subtitle,
-                                        style = TextStyle(
-                                            fontFamily = AppFontFamily,
-                                            fontWeight = FontWeight.Normal,
-                                            fontSize = 11.sp,
-                                            lineHeight = 15.sp,
-                                            color = if (isSelected) Color.White.copy(alpha = 0.75f) else OnboardingTokens.TextMuted50,
-                                        ),
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
-
-                                Spacer(modifier = Modifier.width(10.dp))
-
-                                Box(
-                                    modifier = Modifier
-                                        .size(20.dp)
-                                        .clip(CircleShape)
-                                        .background(if (isSelected) Color.White else Color.Transparent)
-                                        .border(
-                                            width = if (isSelected) 0.dp else 1.dp,
-                                            color = if (isSelected) Color.Transparent else Color.White.copy(alpha = 0.30f),
-                                            shape = CircleShape
-                                        ),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    androidx.compose.animation.AnimatedVisibility(
-                                        visible = isSelected,
-                                        enter = scaleIn(initialScale = 0.90f, animationSpec = EuthopiarMotionTokens.SpringMicro) + fadeIn(tween(150)),
-                                        exit = scaleOut(targetScale = 0.90f) + fadeOut(tween(120)),
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Outlined.Check,
-                                            contentDescription = "Selected",
-                                            tint = OnboardingTokens.TextDarkButton,
-                                            modifier = Modifier.size(13.dp),
-                                        )
-                                    }
                                 }
                             }
                         }
                     }
                 }
+            }
 
-                HorizontalDivider(
-                    thickness = OnboardingTokens.HairlineWidth,
-                    color = OnboardingTokens.HairlineDivider,
+            HorizontalDivider(
+                thickness = Dimens.HairlineWidth,
+                color = EuthopiarColors.HairlineDivider,
+            )
+
+            // Posters Choice Block
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = Dimens.spacing16),
+            ) {
+                Text(
+                    text = "Posters",
+                    style = AppTypography.bodyLarge.copy(
+                        fontWeight = FontWeight.Medium,
+                        fontSize = 15.sp,
+                        lineHeight = 19.sp,
+                        color = Color.White,
+                    ),
                 )
 
-                // CHOICE BLOCK 2: POSTERS
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 18.dp),
-                ) {
-                    Text(
-                        text = "Posters",
-                        style = TextStyle(
-                            fontFamily = AppFontFamily,
-                            fontWeight = FontWeight.Medium,
-                            fontSize = 15.sp,
-                            lineHeight = 19.sp,
-                            color = Color.White,
-                        ),
-                    )
+                Spacer(modifier = Modifier.height(Dimens.spacing4))
 
-                    Spacer(modifier = Modifier.height(4.dp))
-
-                    Text(
-                        text = posterDescription,
-                        style = TextStyle(
-                            fontFamily = AppFontFamily,
-                            fontWeight = FontWeight.Normal,
-                            fontSize = 12.sp,
-                            lineHeight = 16.sp,
-                            color = OnboardingTokens.TextMuted50,
-                        ),
-                    )
-
-                    Spacer(modifier = Modifier.height(10.dp))
-
-                    OnboardingSegmentedControl(
-                        options = listOf(CardScaleMode.FLAGSHIP, CardScaleMode.BALANCED, CardScaleMode.COMPACT),
-                        selectedOption = selectedCardScale,
-                        onOptionSelected = onCardScaleChanged,
-                        labelProvider = { mode ->
-                            when (mode) {
-                                CardScaleMode.FLAGSHIP -> "Large"
-                                CardScaleMode.BALANCED -> "Balanced"
-                                CardScaleMode.COMPACT -> "Compact"
-                            }
-                        },
-                        hazeState = hazeState,
-                        isAmoled = isAmoled,
-                    )
-                }
-
-                HorizontalDivider(
-                    thickness = OnboardingTokens.HairlineWidth,
-                    color = OnboardingTokens.HairlineDivider,
+                Text(
+                    text = posterDescription,
+                    style = AppGlassTypography.caption,
                 )
 
-                // CHOICE BLOCK 3: APPEARANCE
+                Spacer(modifier = Modifier.height(Dimens.spacing12))
+
+                OnboardingSegmentedControl(
+                    options = listOf(CardScaleMode.FLAGSHIP, CardScaleMode.BALANCED, CardScaleMode.COMPACT),
+                    selectedOption = selectedCardScale,
+                    onOptionSelected = onCardScaleChanged,
+                    labelProvider = { mode ->
+                        when (mode) {
+                            CardScaleMode.FLAGSHIP -> "Large"
+                            CardScaleMode.BALANCED -> "Balanced"
+                            CardScaleMode.COMPACT -> "Compact"
+                        }
+                    },
+                    hazeState = hazeState,
+                    isAmoled = isAmoled,
+                )
+            }
+
+            HorizontalDivider(
+                thickness = Dimens.HairlineWidth,
+                color = EuthopiarColors.HairlineDivider,
+            )
+
+            // Appearance Choice Block
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = Dimens.spacing16),
+            ) {
+                Text(
+                    text = "Appearance",
+                    style = AppTypography.bodyLarge.copy(
+                        fontWeight = FontWeight.Medium,
+                        fontSize = 15.sp,
+                        lineHeight = 19.sp,
+                        color = Color.White,
+                    ),
+                )
+
+                Spacer(modifier = Modifier.height(Dimens.spacing4))
+
+                Text(
+                    text = appearanceDescription,
+                    style = AppGlassTypography.caption,
+                )
+
+                Spacer(modifier = Modifier.height(Dimens.spacing12))
+
+                OnboardingSegmentedControl(
+                    options = listOf(false, true),
+                    selectedOption = isAmoled,
+                    onOptionSelected = onAmoledChanged,
+                    labelProvider = { isAmoledSelected ->
+                        if (isAmoledSelected) "AMOLED black" else "Dark"
+                    },
+                    hazeState = hazeState,
+                    isAmoled = isAmoled,
+                )
+            }
+        }
+    }
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        if (windowDims.isWideViewport) {
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .adaptiveHorizontalSafePadding(baseStart = Dimens.spacing24, baseEnd = Dimens.spacing24, includeRailClearance = false)
+                    .padding(bottom = Dimens.spacing96),
+                horizontalArrangement = Arrangement.Center,
+            ) {
+                Row(
+                    modifier = Modifier
+                        .widthIn(max = Dimens.maxWideContentWidth)
+                        .fillMaxSize(),
+                    horizontalArrangement = Arrangement.spacedBy(Dimens.spacing32),
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .verticalScroll(rememberScrollState()),
+                    ) {
+                        Spacer(modifier = Modifier.height(Dimens.spacing12))
+                        Text(
+                            text = "Make it\nyours.",
+                            style = headlineStyle,
+                            modifier = Modifier.semantics { heading() },
+                        )
+                        Spacer(modifier = Modifier.height(Dimens.spacing8))
+                        Text(
+                            text = "Change any of this later in Settings.",
+                            style = AppGlassTypography.caption,
+                        )
+                        Spacer(modifier = Modifier.height(Dimens.spacing16))
+                        OnboardingLivePreviewCard(
+                            cardScale = selectedCardScale,
+                            isAmoled = isAmoled,
+                            hazeState = hazeState,
+                            selectedRegionPreset = selectedRegionPreset,
+                            previewItems = previewItems,
+                            isLoading = isLoadingPosters,
+                        )
+                    }
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .verticalScroll(rememberScrollState()),
+                    ) {
+                        Spacer(modifier = Modifier.height(Dimens.spacing12))
+                        controlsColumn()
+                    }
+                }
+            }
+        } else {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .adaptiveHorizontalSafePadding(baseStart = Dimens.spacing20, baseEnd = Dimens.spacing20, includeRailClearance = false),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
                 Column(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 18.dp),
+                        .widthIn(max = 480.dp)
+                        .fillMaxWidth(),
                 ) {
+                    Spacer(modifier = Modifier.height(Dimens.spacing12))
                     Text(
-                        text = "Appearance",
-                        style = TextStyle(
-                            fontFamily = AppFontFamily,
-                            fontWeight = FontWeight.Medium,
-                            fontSize = 15.sp,
-                            lineHeight = 19.sp,
-                            color = Color.White,
-                        ),
+                        text = "Make it\nyours.",
+                        style = headlineStyle,
+                        modifier = Modifier.semantics { heading() },
                     )
-
-                    Spacer(modifier = Modifier.height(4.dp))
-
+                    Spacer(modifier = Modifier.height(Dimens.spacing8))
                     Text(
-                        text = appearanceDescription,
-                        style = TextStyle(
-                            fontFamily = AppFontFamily,
-                            fontWeight = FontWeight.Normal,
-                            fontSize = 12.sp,
-                            lineHeight = 16.sp,
-                            color = OnboardingTokens.TextMuted50,
-                        ),
+                        text = "Change any of this later in Settings.",
+                        style = AppGlassTypography.caption,
                     )
-
-                    Spacer(modifier = Modifier.height(10.dp))
-
-                    OnboardingSegmentedControl(
-                        options = listOf(false, true),
-                        selectedOption = isAmoled,
-                        onOptionSelected = onAmoledChanged,
-                        labelProvider = { isAmoledSelected ->
-                            if (isAmoledSelected) "AMOLED black" else "Dark"
-                        },
-                        hazeState = hazeState,
+                    Spacer(modifier = Modifier.height(Dimens.spacing20))
+                    OnboardingLivePreviewCard(
+                        cardScale = selectedCardScale,
                         isAmoled = isAmoled,
+                        hazeState = hazeState,
+                        selectedRegionPreset = selectedRegionPreset,
+                        previewItems = previewItems,
+                        isLoading = isLoadingPosters,
                     )
+                    Spacer(modifier = Modifier.height(Dimens.spacing20))
+                    controlsColumn()
+                    Spacer(modifier = Modifier.height(Dimens.spacing96))
                 }
-
-                Spacer(modifier = Modifier.height(88.dp)) // Extra space for pinned button
             }
         }
 
@@ -2041,8 +2045,8 @@ private fun OnboardingPage3Customize(
                     ),
                 )
                 .navigationBarsPadding()
-                .adaptiveHorizontalSafePadding(baseStart = 20.dp, baseEnd = 20.dp, includeRailClearance = false)
-                .padding(vertical = 16.dp),
+                .adaptiveHorizontalSafePadding(baseStart = Dimens.spacing20, baseEnd = Dimens.spacing20, includeRailClearance = false)
+                .padding(vertical = Dimens.spacing16),
             contentAlignment = Alignment.Center,
         ) {
             Box(modifier = Modifier.widthIn(max = 480.dp).fillMaxWidth()) {
@@ -2058,10 +2062,9 @@ private fun OnboardingPage3Customize(
 
 /**
  * LIVE PREVIEW CARD
- * - Glass card: 16 dp radius, 12 dp padding
- * - Header row: left "LIVE PREVIEW" 11 sp uppercase; right muted summary e.g. "Large · Dark"
- * - Fixed 160 dp poster area height, 5 mini posters, animated width/height
- * - Static mini bottom navigation bar with tinted glass lens on Home
+ * - Concentric geometry: `ShapeL` (20 dp) outer card, `12 dp` padding, `ShapeS` (8 dp) tiles & `ShapeM` (12 dp) mini navbar.
+ * - GPU-only `graphicsLayer` scale transform on the poster strip (zero layout thrashing when switching sizes).
+ * - GPU `graphicsLayer` sliding lens on the interactive mini navbar.
  */
 @Composable
 private fun OnboardingLivePreviewCard(
@@ -2075,25 +2078,17 @@ private fun OnboardingLivePreviewCard(
 ) {
     val context = LocalContext.current
     val reduceMotion = LocalReduceMotion.current
+    val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
 
-    val posterWidth by animateDpAsState(
-        targetValue = when (cardScale) {
-            CardScaleMode.FLAGSHIP -> 104.dp
-            CardScaleMode.BALANCED -> 72.dp
-            CardScaleMode.COMPACT -> 54.dp
-        },
-        animationSpec = if (reduceMotion) androidx.compose.animation.core.snap() else spring(dampingRatio = 0.82f, stiffness = 380f),
-        label = "miniPosterWidth",
-    )
-
-    val posterHeight by animateDpAsState(
-        targetValue = when (cardScale) {
-            CardScaleMode.FLAGSHIP -> 156.dp
-            CardScaleMode.BALANCED -> 108.dp
-            CardScaleMode.COMPACT -> 81.dp
-        },
-        animationSpec = if (reduceMotion) androidx.compose.animation.core.snap() else spring(dampingRatio = 0.82f, stiffness = 380f),
-        label = "miniPosterHeight",
+    val targetScaleFactor = when (cardScale) {
+        CardScaleMode.FLAGSHIP -> 1.0f
+        CardScaleMode.BALANCED -> 0.72f
+        CardScaleMode.COMPACT -> 0.54f
+    }
+    val animatedScaleFactor by animateFloatAsState(
+        targetValue = targetScaleFactor,
+        animationSpec = if (reduceMotion) snap() else EuthopiarMotionTokens.SpringSnappy,
+        label = "miniPosterScaleFactor",
     )
 
     val scaleLabel = when (cardScale) {
@@ -2113,11 +2108,11 @@ private fun OnboardingLivePreviewCard(
         modifier = modifier
             .fillMaxWidth()
             .onboardingGlassSurface(
-                shape = RoundedCornerShape(16.dp),
+                shape = ShapeL,
                 hazeState = hazeState,
                 isAmoled = isAmoled,
             )
-            .padding(12.dp)
+            .padding(Dimens.spacing12)
             .clearAndSetSemantics { contentDescription = "Preview of your layout" },
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
@@ -2128,92 +2123,95 @@ private fun OnboardingLivePreviewCard(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Row(
+                    modifier = Modifier.weight(1f, fill = false),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(Dimens.spacing8),
                 ) {
                     Text(
-                        text = "LIVE PREVIEW",
-                        style = TextStyle(
-                            fontFamily = AppFontFamily,
-                            fontWeight = FontWeight.Medium,
-                            fontSize = 11.sp,
-                            lineHeight = 14.sp,
-                            letterSpacing = 0.12.sp,
-                            color = OnboardingTokens.TextMuted45,
+                        text = "Preview",
+                        style = AppTypography.labelMedium.copy(
+                            color = EuthopiarColors.TextWhite45,
                         ),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                     if (isLoading) {
                         CircularProgressIndicator(
-                            strokeWidth = 1.5.dp,
-                            color = OnboardingTokens.TextMuted45,
-                            modifier = Modifier.size(10.dp),
+                            strokeWidth = Dimens.spacing2,
+                            color = EuthopiarColors.TextWhite45,
+                            modifier = Modifier.size(12.dp),
                         )
                     }
                 }
 
+                Spacer(modifier = Modifier.width(Dimens.spacing8))
+
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(Dimens.spacing8)
                 ) {
                     Box(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(Color.White.copy(alpha = 0.10f))
-                            .border(0.5.dp, Color.White.copy(alpha = 0.20f), RoundedCornerShape(6.dp))
-                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                            .clip(ShapeS)
+                            .background(EuthopiarColors.SurfaceElevated)
+                            .border(Dimens.HairlineWidth, EuthopiarColors.HairlineBorder, ShapeS)
+                            .padding(horizontal = Dimens.spacing8, vertical = Dimens.spacing2)
                     ) {
                         Text(
-                            text = "${getRegionCode(selectedRegionPreset)} · ${selectedRegionPreset.displayName}",
-                            style = TextStyle(
-                                fontFamily = AppFontFamily,
-                                fontWeight = FontWeight.Medium,
-                                fontSize = 10.sp,
-                                color = Color.White.copy(alpha = 0.85f),
-                            )
+                            text = selectedRegionPreset.cleanName,
+                            style = AppTypography.labelSmall.copy(
+                                color = EuthopiarColors.TextWhite88,
+                            ),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                     Text(
-                        text = "$scaleLabel · ${if (isAmoled) "AMOLED" else "Dark"}",
-                        style = TextStyle(
-                            fontFamily = AppFontFamily,
+                        text = "$scaleLabel, ${if (isAmoled) "AMOLED" else "Dark"}",
+                        style = AppTypography.labelSmall.copy(
                             fontWeight = FontWeight.Normal,
-                            fontSize = 11.sp,
-                            color = OnboardingTokens.TextMuted55,
+                            color = EuthopiarColors.TextWhite54,
                         ),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(Dimens.spacing12))
 
-            // Row of mini posters with FIXED 160 dp area height so card never jumps
+            // Fixed 160 dp stage; GPU scales the poster row smoothly with zero relayout
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(160.dp),
+                    .height(160.dp)
+                    .clip(ShapeS),
                 contentAlignment = Alignment.TopStart,
             ) {
                 Row(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        .horizontalScroll(rememberScrollState())
+                        .graphicsLayer {
+                            scaleX = animatedScaleFactor
+                            scaleY = animatedScaleFactor
+                            transformOrigin = TransformOrigin(if (isRtl) 1f else 0f, 0f)
+                        },
+                    horizontalArrangement = Arrangement.spacedBy(Dimens.spacing8),
                     verticalAlignment = Alignment.Top,
                 ) {
                     itemsToRender.forEach { item ->
                         Box(
                             modifier = Modifier
-                                .size(width = posterWidth, height = posterHeight)
-                                .clip(RoundedCornerShape(10.dp))
+                                .size(width = 104.dp, height = 156.dp)
+                                .clip(ShapeS)
                                 .background(OnboardingTokens.GlassFill)
                                 .border(
-                                    width = OnboardingTokens.HairlineWidth,
-                                    color = OnboardingTokens.GlassHairlineBorder,
-                                    shape = RoundedCornerShape(10.dp),
+                                    width = Dimens.HairlineWidth,
+                                    color = EuthopiarColors.HairlineBorder,
+                                    shape = ShapeS,
                                 ),
                             contentAlignment = Alignment.Center,
                         ) {
-                            // Fallback local illustration if offline or loading
                             Image(
                                 painter = painterResource(id = item.fallbackDrawableRes),
                                 contentDescription = null,
@@ -2221,7 +2219,6 @@ private fun OnboardingLivePreviewCard(
                                 modifier = Modifier.fillMaxSize(),
                             )
 
-                            // Dark subtle glass scrim over the fallback
                             Box(
                                 modifier = Modifier
                                     .fillMaxSize()
@@ -2231,7 +2228,7 @@ private fun OnboardingLivePreviewCard(
                             AsyncImage(
                                 model = ImageRequest.Builder(context)
                                     .data(item.posterUrl)
-                                    .crossfade(200)
+                                    .crossfade(Motion.DurationEnter)
                                     .error(item.fallbackDrawableRes)
                                     .fallback(item.fallbackDrawableRes)
                                     .build(),
@@ -2244,10 +2241,9 @@ private fun OnboardingLivePreviewCard(
                 }
             }
 
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(Dimens.spacing12))
 
-            // Interactive Mini Bottom Navigation Bar
-            // Glass pill, 20 dp radius, 4 dp inner padding, 4 tabs (Home, Search, Library, Profile)
+            // Interactive Mini Bottom Navigation Bar with GPU sliding lens
             var activePreviewTab by remember { mutableIntStateOf(0) }
             val miniNavView = LocalView.current
             val previewTabs = listOf(
@@ -2256,73 +2252,95 @@ private fun OnboardingLivePreviewCard(
                 EuthopiarIcons.Library.outlined to "Library",
                 EuthopiarIcons.Profile.outlined to "Profile",
             )
+            var miniTrackWidthPx by remember { mutableIntStateOf(0) }
+            val miniLensIndex by animateFloatAsState(
+                targetValue = activePreviewTab.toFloat(),
+                animationSpec = if (reduceMotion) snap() else EuthopiarMotionTokens.SpringSnappy,
+                label = "miniNavLensIndex"
+            )
 
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(56.dp)
-                    .clip(RoundedCornerShape(20.dp))
+                    .height(Dimens.spacing56)
+                    .clip(ShapeM)
                     .background(OnboardingTokens.GlassFill)
                     .border(
-                        width = OnboardingTokens.HairlineWidth,
-                        color = OnboardingTokens.GlassHairlineBorder,
-                        shape = RoundedCornerShape(20.dp),
+                        width = Dimens.HairlineWidth,
+                        color = EuthopiarColors.HairlineBorder,
+                        shape = ShapeM,
                     )
-                    .padding(4.dp),
+                    .padding(Dimens.spacing4),
                 contentAlignment = Alignment.Center,
             ) {
-                Row(
-                    modifier = Modifier.fillMaxSize(),
-                    horizontalArrangement = Arrangement.SpaceAround,
-                    verticalAlignment = Alignment.CenterVertically,
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .onSizeChanged { miniTrackWidthPx = it.width }
                 ) {
-                    previewTabs.forEachIndexed { index, (icon, label) ->
-                        val isActive = activePreviewTab == index
-                        val tabBg by animateColorAsState(
-                            targetValue = if (isActive) Color.White.copy(alpha = 0.70f) else Color.Transparent,
-                            animationSpec = tween(150),
-                            label = "miniTabBg_$index"
-                        )
-                        val tabTextColor by animateColorAsState(
-                            targetValue = if (isActive) OnboardingTokens.TextDarkButton else OnboardingTokens.TextMuted70,
-                            animationSpec = tween(150),
-                            label = "miniTabTextColor_$index"
-                        )
-
+                    if (miniTrackWidthPx > 0) {
                         Box(
                             modifier = Modifier
-                                .weight(1f)
-                                .height(48.dp)
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(tabBg)
-                                .clickable(
-                                    indication = null,
-                                    interactionSource = remember { MutableInteractionSource() }
-                                ) {
-                                    miniNavView.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
-                                    activePreviewTab = index
-                                },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                                .fillMaxWidth(1f / previewTabs.size)
+                                .fillMaxHeight()
+                                .graphicsLayer {
+                                    val segW = miniTrackWidthPx.toFloat() / previewTabs.size
+                                    translationX = if (isRtl) -(miniLensIndex * segW) else (miniLensIndex * segW)
+                                }
+                                .clip(ShapeS)
+                                .background(Color.White.copy(alpha = 0.78f))
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxSize(),
+                        horizontalArrangement = Arrangement.SpaceAround,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        previewTabs.forEachIndexed { index, (icon, label) ->
+                            val isActive = activePreviewTab == index
+                            val tabTextColor by animateColorAsState(
+                                targetValue = if (isActive) EuthopiarColors.TextDark else EuthopiarColors.TextWhite72,
+                                animationSpec = if (reduceMotion) snap() else tween(Motion.DurationMicro),
+                                label = "miniTabTextColor_$index"
+                            )
+
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(Dimens.minTouchTarget)
+                                    .clip(ShapeS)
+                                    .clickable(
+                                        indication = null,
+                                        interactionSource = remember { MutableInteractionSource() }
+                                    ) {
+                                        miniNavView.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+                                        activePreviewTab = index
+                                    }
+                                    .padding(horizontal = Dimens.spacing4),
+                                contentAlignment = Alignment.Center,
                             ) {
-                                Icon(
-                                    imageVector = icon,
-                                    contentDescription = label,
-                                    tint = tabTextColor,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                                Text(
-                                    text = label,
-                                    style = TextStyle(
-                                        fontFamily = AppFontFamily,
-                                        fontWeight = if (isActive) FontWeight.Medium else FontWeight.Normal,
-                                        fontSize = 11.sp,
-                                        color = tabTextColor,
-                                    ),
-                                )
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(Dimens.spacing2),
+                                ) {
+                                    Icon(
+                                        imageVector = icon,
+                                        contentDescription = label,
+                                        tint = tabTextColor,
+                                        modifier = Modifier.size(Dimens.iconM),
+                                    )
+                                    Text(
+                                        text = label,
+                                        style = AppTypography.labelSmall.copy(
+                                            fontWeight = if (isActive) FontWeight.Medium else FontWeight.Normal,
+                                            color = tabTextColor,
+                                        ),
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
                             }
                         }
                     }
@@ -2332,7 +2350,6 @@ private fun OnboardingLivePreviewCard(
     }
 }
 
-
 @Composable
 fun OnboardingGoogleSignInButton(
     isLoading: Boolean,
@@ -2340,11 +2357,12 @@ fun OnboardingGoogleSignInButton(
     modifier: Modifier = Modifier
 ) {
     val haptic = LocalHapticFeedback.current
+    val reduceMotion = LocalReduceMotion.current
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
     val pressScale by animateFloatAsState(
-        targetValue = if (isPressed) 0.97f else 1f,
-        animationSpec = androidx.compose.animation.core.spring(dampingRatio = 0.8f, stiffness = 600f),
+        targetValue = if (isPressed && !reduceMotion) EuthopiarMotionTokens.PressScaleCard else 1f,
+        animationSpec = if (reduceMotion) snap() else EuthopiarMotionTokens.SpringPress,
         label = "googleBtnScale"
     )
 
@@ -2356,10 +2374,10 @@ fun OnboardingGoogleSignInButton(
                 scaleY = pressScale
             }
             .clip(CircleShape)
-            .background(Color.White.copy(alpha = 0.08f))
+            .background(EuthopiarColors.SurfaceSubtle)
             .border(
-                width = 0.5.dp,
-                color = Color.White.copy(alpha = 0.16f),
+                width = Dimens.HairlineWidth,
+                color = EuthopiarColors.HairlineBorder,
                 shape = CircleShape
             )
             .clickable(
@@ -2370,14 +2388,15 @@ fun OnboardingGoogleSignInButton(
             ) {
                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                 onClick()
-            },
+            }
+            .padding(horizontal = Dimens.spacing16),
         contentAlignment = Alignment.Center
     ) {
         if (isLoading) {
             CircularProgressIndicator(
-                modifier = Modifier.size(20.dp),
+                modifier = Modifier.size(Dimens.iconM),
                 color = Color.White,
-                strokeWidth = 2.dp
+                strokeWidth = Dimens.spacing2
             )
         } else {
             Row(
@@ -2387,17 +2406,18 @@ fun OnboardingGoogleSignInButton(
                 Image(
                     painter = painterResource(id = R.drawable.ic_google_logo),
                     contentDescription = "Google",
-                    modifier = Modifier.size(20.dp)
+                    modifier = Modifier.size(Dimens.iconM)
                 )
-                Spacer(modifier = Modifier.width(10.dp))
+                Spacer(modifier = Modifier.width(Dimens.spacing12))
                 Text(
                     text = "Sign in with Google",
-                    style = TextStyle(
-                        fontFamily = AppFontFamily,
+                    style = AppTypography.labelLarge.copy(
                         fontWeight = FontWeight.Medium,
                         fontSize = 15.sp,
                         color = Color.White
-                    )
+                    ),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
