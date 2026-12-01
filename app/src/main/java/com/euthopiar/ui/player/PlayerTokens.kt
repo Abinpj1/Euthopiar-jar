@@ -608,6 +608,18 @@ fun Modifier.playerPressable(
         .then(clickModifier)
 }
 
+private val TOKEN_4K_REGEX = Regex("""\b(?:4k|2160p?|uhd)\b""")
+private val TOKEN_2K_REGEX = Regex("""\b(?:2k|1440p?|qhd)\b""")
+private val TOKEN_1080_REGEX = Regex("""\b(?:1080p?|fhd)\b""")
+private val TOKEN_720_REGEX = Regex("""\b(?:720p?|hd)\b""")
+private val TOKEN_SD_REGEX = Regex("""\b(?:480p?|360p?|sd)\b""")
+private val TOKEN_NOISE_REGEX = Regex("""(?i)\b(?:4khdhub|ds4k|hdr10\+?|hdr|hdrip|hdts|hdtv|hdtc|hdcam)\b""")
+
+private fun cleanQualityLabelForTokenMatch(label: String): String =
+    label.replace('_', ' ')
+        .replace(TOKEN_NOISE_REGEX, " ")
+        .lowercase(java.util.Locale.US)
+
 /**
  * Resolves the quality icon drawable and concise badge label (e.g. 4K, 1080p, Auto).
  */
@@ -616,21 +628,21 @@ fun resolveQualityIconAndLabel(quality: VideoQualityOption?): Pair<Int, String> 
         return R.drawable.ic_quality_all to "Auto"
     }
     val h = quality.height
-    val lbl = quality.label.lowercase(java.util.Locale.US)
+    val lbl = cleanQualityLabelForTokenMatch(quality.label)
     return when {
-        h != null && h >= 2160 || lbl.contains("4k") || lbl.contains("2160") -> {
+        h != null && h >= 2160 || (h == null && TOKEN_4K_REGEX.containsMatchIn(lbl)) -> {
             R.drawable.ic_quality_4k to "4K"
         }
-        h != null && h >= 1440 || lbl.contains("2k") || lbl.contains("1440") -> {
+        h != null && h >= 1440 || (h == null && TOKEN_2K_REGEX.containsMatchIn(lbl)) -> {
             R.drawable.ic_quality_2k to "1440p"
         }
-        h != null && h >= 1080 || lbl.contains("1080") || lbl.contains("fhd") -> {
+        h != null && h >= 1080 || (h == null && TOKEN_1080_REGEX.containsMatchIn(lbl)) -> {
             R.drawable.ic_quality_fhd to "1080p"
         }
-        h != null && h >= 720 || lbl.contains("720") || lbl.contains("hd") -> {
+        h != null && h >= 720 || (h == null && TOKEN_720_REGEX.containsMatchIn(lbl)) -> {
             R.drawable.ic_quality_hd to "720p"
         }
-        h != null && h <= 480 || lbl.contains("480") || lbl.contains("360") || lbl.contains("sd") -> {
+        h != null && h <= 480 || (h == null && TOKEN_SD_REGEX.containsMatchIn(lbl)) -> {
             R.drawable.ic_quality_sd to "480p"
         }
         else -> {
@@ -648,21 +660,21 @@ fun resolveQualityFullTitle(quality: VideoQualityOption?): Pair<Int, String> {
         return R.drawable.ic_quality_all to "Auto (Adaptive)"
     }
     val h = quality.height
-    val lbl = quality.label.lowercase(java.util.Locale.US)
+    val lbl = cleanQualityLabelForTokenMatch(quality.label)
     return when {
-        h != null && h >= 2160 || lbl.contains("4k") || lbl.contains("2160") -> {
+        h != null && h >= 2160 || (h == null && TOKEN_4K_REGEX.containsMatchIn(lbl)) -> {
             R.drawable.ic_quality_4k to "4K Ultra HD"
         }
-        h != null && h >= 1440 || lbl.contains("2k") || lbl.contains("1440") -> {
+        h != null && h >= 1440 || (h == null && TOKEN_2K_REGEX.containsMatchIn(lbl)) -> {
             R.drawable.ic_quality_2k to "1440p Quad HD"
         }
-        h != null && h >= 1080 || lbl.contains("1080") || lbl.contains("fhd") -> {
+        h != null && h >= 1080 || (h == null && TOKEN_1080_REGEX.containsMatchIn(lbl)) -> {
             R.drawable.ic_quality_fhd to "1080p Full HD"
         }
-        h != null && h >= 720 || lbl.contains("720") || lbl.contains("hd") -> {
+        h != null && h >= 720 || (h == null && TOKEN_720_REGEX.containsMatchIn(lbl)) -> {
             R.drawable.ic_quality_hd to "720p HD"
         }
-        h != null && h <= 480 || lbl.contains("480") || lbl.contains("360") || lbl.contains("sd") -> {
+        h != null && h <= 480 || (h == null && TOKEN_SD_REGEX.containsMatchIn(lbl)) -> {
             R.drawable.ic_quality_sd to "480p SD"
         }
         else -> {
@@ -674,37 +686,43 @@ fun resolveQualityFullTitle(quality: VideoQualityOption?): Pair<Int, String> {
 
 
 /**
- * Resolves the active playback resolution label for HUD hide / player state indicators.
- * Follows clean streaming standards: "4K Ultra HD", "1080p Full HD", "720p HD", with HDR / Vision tags if present.
+ * Resolves the active playback resolution label for HUD / player state indicators.
+ * Strictly prioritizes actual decoded ExoPlayer dimensions before unverified server strings.
  */
 fun resolvePlaybackResolutionLabel(
     mediaFormatInfo: MediaFormatInfo?,
     selectedQuality: VideoQualityOption?,
     selectedServer: ServerSourceOption?
 ): String {
+    val isExplicitManualQuality = selectedQuality != null &&
+        !selectedQuality.isAuto &&
+        selectedQuality.id != "auto" &&
+        (selectedQuality.height ?: 0) > 0
+
     val base = when {
-        selectedQuality != null && (!selectedQuality.isAuto && selectedQuality.id != "auto" || (selectedQuality.height ?: 0) > 0) -> {
-            resolveQualityFullTitle(selectedQuality).second
-        }
+        isExplicitManualQuality -> resolveQualityFullTitle(selectedQuality).second
         !mediaFormatInfo?.resolutionBadge.isNullOrBlank() -> {
-            val upper = mediaFormatInfo.resolutionBadge.uppercase()
+            val badgeClean = cleanQualityLabelForTokenMatch(mediaFormatInfo.resolutionBadge)
             when {
-                upper.contains("4K") || upper.contains("2160") -> "4K Ultra HD"
-                upper.contains("1440") || upper.contains("2K") -> "1440p Quad HD"
-                upper.contains("1080") -> "1080p Full HD"
-                upper.contains("720") -> "720p HD"
-                upper.contains("480") || upper.contains("360") -> "480p SD"
-                else -> "${mediaFormatInfo.resolutionBadge} HD"
+                TOKEN_4K_REGEX.containsMatchIn(badgeClean) -> "4K Ultra HD"
+                TOKEN_2K_REGEX.containsMatchIn(badgeClean) -> "1440p Quad HD"
+                TOKEN_1080_REGEX.containsMatchIn(badgeClean) -> "1080p Full HD"
+                TOKEN_720_REGEX.containsMatchIn(badgeClean) -> "720p HD"
+                TOKEN_SD_REGEX.containsMatchIn(badgeClean) -> "480p SD"
+                else -> mediaFormatInfo.resolutionBadge
             }
         }
+        selectedQuality != null && (selectedQuality.height ?: 0) > 0 -> {
+            resolveQualityFullTitle(selectedQuality).second
+        }
         !selectedServer?.resolutionLabel.isNullOrBlank() -> {
-            val upper = selectedServer.resolutionLabel.uppercase()
+            val serverClean = cleanQualityLabelForTokenMatch(selectedServer.resolutionLabel)
             when {
-                upper.contains("4K") || upper.contains("2160") -> "4K Ultra HD"
-                upper.contains("1440") || upper.contains("2K") -> "1440p Quad HD"
-                upper.contains("1080") -> "1080p Full HD"
-                upper.contains("720") -> "720p HD"
-                upper.contains("480") || upper.contains("360") -> "480p SD"
+                TOKEN_4K_REGEX.containsMatchIn(serverClean) -> "4K Ultra HD"
+                TOKEN_2K_REGEX.containsMatchIn(serverClean) -> "1440p Quad HD"
+                TOKEN_1080_REGEX.containsMatchIn(serverClean) -> "1080p Full HD"
+                TOKEN_720_REGEX.containsMatchIn(serverClean) -> "720p HD"
+                TOKEN_SD_REGEX.containsMatchIn(serverClean) -> "480p SD"
                 else -> selectedServer.resolutionLabel
             }
         }

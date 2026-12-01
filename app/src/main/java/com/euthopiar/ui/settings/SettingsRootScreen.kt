@@ -90,6 +90,10 @@ fun SettingsRootScreen(
     val context = LocalContext.current
     val profileManager = remember { ProfileManager.getInstance(context) }
     val activeProfile by profileManager.activeProfile.collectAsState()
+    val tvManager = remember { com.euthopiar.data.tv.TvCompanionManager.getInstance(context) }
+    val tvConnectionState by tvManager.connectionState.collectAsState()
+    val tvConnectedDevice by tvManager.connectedTv.collectAsState()
+    val tvSavedDevice by tvManager.savedTv.collectAsState()
 
     val isAmoled = LocalAmoledMode.current
     val reduceMotion = LocalReduceMotion.current
@@ -482,9 +486,18 @@ fun SettingsRootScreen(
                                 revealedKeys = revealedKeys
                             )
                         ) {
+                            val tvSubtitle = when {
+                                tvConnectionState == com.euthopiar.data.tv.TvConnectionState.CONNECTED && tvConnectedDevice != null ->
+                                    "Connected · ${tvConnectedDevice?.name}"
+                                tvConnectionState == com.euthopiar.data.tv.TvConnectionState.RECONNECTING && tvSavedDevice != null ->
+                                    "Reconnecting to ${tvSavedDevice?.name}…"
+                                tvSavedDevice != null ->
+                                    "Paired · ${tvSavedDevice?.name}"
+                                else -> SettingsPage.TvCompanion.subtitle
+                            }
                             SettingsHairlineRow(
                                 title = SettingsPage.TvCompanion.title,
-                                subtitle = SettingsPage.TvCompanion.subtitle,
+                                subtitle = tvSubtitle,
                                 icon = SettingsPage.TvCompanion.icon,
                                 onClick = { onNavigateToPage(SettingsPage.TvCompanion.route) }
                             )

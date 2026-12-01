@@ -140,6 +140,7 @@ import com.euthopiar.ui.theme.AppGlassTypography
 import com.euthopiar.ui.theme.AppTypography
 import com.euthopiar.ui.theme.Dimens
 import com.euthopiar.ui.theme.EuthopiarColors
+import com.euthopiar.ui.theme.EuthopiarGlassTokens
 import com.euthopiar.ui.theme.EuthopiarMotionTokens
 import com.euthopiar.ui.theme.EuthopiarRadii
 import com.euthopiar.ui.theme.LocalAmoledMode
@@ -2111,6 +2112,9 @@ private fun OnboardingLivePreviewCard(
                 shape = ShapeL,
                 hazeState = hazeState,
                 isAmoled = isAmoled,
+                customFill = OnboardingTokens.GlassFill,
+                fallbackFill = EuthopiarGlassTokens.fallbackFill(isAmoled),
+                borderAlpha = 0.16f,
             )
             .padding(Dimens.spacing12)
             .clearAndSetSemantics { contentDescription = "Preview of your layout" },

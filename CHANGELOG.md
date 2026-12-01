@@ -1,3 +1,25 @@
+## Euthopiar v1.6.0 Stable
+
+### Ecosystem & TV Connect v2
+- **Persistent TV Connection:** Added foreground/background lifecycle awareness, Wi-Fi `NetworkCallback` detection, WebSocket generation fencing, and exponential auto-reconnect backoff (`RECONNECTING` state) with seamless DHCP IP-drift healing so TV pairing survives app switching and network drops.
+- **Triple-Layer LAN Discovery & QR Deep Link:** Upgraded TV discovery with `WifiManager.MulticastLock`, API 34+ `registerServiceInfoCallback`, serialized IPv4-first NSD resolution, UDP broadcast probing (`47832`), `/api/v1/info` verification, and `euthopiar-tv://pair` QR code pairing.
+- **Redesigned Remote & Series Episode Casting:** Added sculpted circular D-Pad with hold-repeat, gesture touchpad toggle, segmented volume rocker, 6-digit OTP PIN input, global dismissible Quick Remote Pill, live TV status in Settings, and direct per-episode `"Play on TV"` casting on Series/Anime details.
+
+### Playback, Downloads & Search
+- **Player Visuals & Quality Detection (#23):** Enforced true `#000000` AMOLED black shutter/bars and short-edges cutout rendering, stopped spurious quality toast popups on HUD hide, and prioritized decoded ExoPlayer frame dimensions ahead of brand/bitrate-stripped metadata badges.
+- **Default Stream Quality Honored (#31):** Fixed the missing `480p`/`1440p` fallback auto-play quality mapping, hardened resolution regexes against substring collisions (`2kbps` / `480p HDTV`), and wired user quality preferences into Download Sources Hero ranking and Batch Episode Downloads.
+- **Reliable Scrapers, Matching & P2P (#24):** Restored official plugins repo sync (`TheARCreactorGUY/Plugins`), moved scraper timeouts inside semaphore permits to prevent queue starvation, hardened `MatchScorer` against prefix false-positives, added tiered readiness wait & P2P timeouts/tracker fallbacks, and prioritized healthy Direct CDN streams over `< 100`-seed torrents.
+- **Fast Progressive Global Search:** Global search now surfaces TMDB results immediately while plugins and Stremio addons complete concurrently under bounded timeouts (`3.5s–4.5s`), and deduplicates cross-source duplicates cleanly while keeping Live TV and plugin catalogs enabled by default.
+
+### Catalogs, Onboarding & Discovery
+- **First-Class Home Anime Tab (#25):** Added dedicated Trending, Top Rated, Anime Films, Action & Shonen rows plus `"Top 10 Anime today"` directly on Home.
+- **Onboarding Startup Stability Fix (#26):** Eliminated the `VerifyError` crash on affected Android ART devices caused by dual `Color` default parameters in `onboardingGlassSurface`.
+- **Clearer Plugin & Addon Setup Copy (#22):** Updated Repositories, Addons, and P2P cards in Plugins settings with clearer setup guidance.
+
+### Credits
+- Thanks to `@Kratosgado` for contributing PR #26 (onboarding `VerifyError` fix) and PR #31 (`Default stream quality` preference alignment) as well as highlighting global search latency improvements!
+---
+
 # Euthopiar Mobile v1.4.0
 
 > Major visual, motion, and playback engine release introducing live AGSL **Liquid Glass**, calibrated **Apple Frosted Haze**, bespoke **12-pair navbar tab transitions**, and upgraded **plugin runtime metadata**.

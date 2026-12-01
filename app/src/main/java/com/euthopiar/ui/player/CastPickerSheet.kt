@@ -55,7 +55,9 @@ import androidx.compose.ui.unit.sp
 import com.euthopiar.R
 import com.euthopiar.core.model.StreamSource
 import com.euthopiar.data.tv.TvCompanionManager
+import com.euthopiar.data.tv.TvCompanionProtocol
 import com.euthopiar.data.tv.TvConnectionState
+import com.euthopiar.data.tv.TvDevice
 import com.euthopiar.data.tv.TvHandoffPayload
 import com.euthopiar.ui.components.LocalSnackbarController
 import com.euthopiar.ui.icons.LucideIcons
@@ -73,7 +75,7 @@ fun CastPickerSheet(
     onDismiss: () -> Unit,
     handoffContext: TvHandoffPayload? = null,
     onPlaybackHandedOffToTv: (() -> Unit)? = null,
-    onOpenTvRemote: (() -> Unit)? = null
+    onOpenTvRemote: ((TvDevice?) -> Unit)? = null
 ) {
     val context = LocalContext.current
     val snackbarController = LocalSnackbarController.current
@@ -259,7 +261,7 @@ fun CastPickerSheet(
                                             onPlaybackHandedOffToTv?.invoke()
                                             snackbarController.show("Playing on ${pairedTv.name}")
                                             if (onOpenTvRemote != null) {
-                                                onOpenTvRemote()
+                                                onOpenTvRemote(pairedTv)
                                             } else {
                                                 onDismiss()
                                             }
@@ -301,12 +303,31 @@ fun CastPickerSheet(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
-                            Text(
-                                text = if (tvConnectionState == TvConnectionState.CONNECTED) {
-                                    "Connected — instant handoff with resume & subtitles"
+                            val epTag = TvCompanionProtocol.formatEpisodeTag(
+                                handoffContext?.seasonNumber,
+                                handoffContext?.episodeNumber
+                            )
+                            val resumeText = handoffContext?.positionMs?.takeIf { it > 3_000L }?.let { ms ->
+                                val totalSec = ms / 1000
+                                val min = totalSec / 60
+                                val sec = totalSec % 60
+                                String.format(java.util.Locale.US, "%d:%02d", min, sec)
+                            }
+                            val handoffSummary = listOfNotNull(
+                                epTag,
+                                resumeText?.let { "Resumes at $it" }
+                            ).joinToString(" · ")
+                            val tvStatusLine = when (tvConnectionState) {
+                                TvConnectionState.CONNECTED -> if (handoffSummary.isNotBlank()) {
+                                    "Connected · $handoffSummary"
                                 } else {
-                                    "${pairedTv.host}:${pairedTv.port} — tap to play on TV"
-                                },
+                                    "Connected · Instant handoff with resume"
+                                }
+                                TvConnectionState.RECONNECTING -> "Reconnecting to ${pairedTv.name}… tap to send"
+                                else -> "${pairedTv.host}:${pairedTv.port} · Tap to wake & play on TV"
+                            }
+                            Text(
+                                text = tvStatusLine,
                                 style = PlayerTokens.SheetSubtitle.tabularNumbers(),
                                 color = PlayerTokens.LabelDark.copy(alpha = 0.72f),
                                 maxLines = 1,
@@ -329,7 +350,7 @@ fun CastPickerSheet(
                                     isWhiteElement = true,
                                     role = Role.Button,
                                     onClickLabel = "Open TV Remote",
-                                    onClick = onOpenTvRemote
+                                    onClick = { onOpenTvRemote(pairedTv) }
                                 ),
                             contentAlignment = Alignment.Center
                         ) {
@@ -363,7 +384,7 @@ fun CastPickerSheet(
                                 onClickLabel = "Pair ${tv.name}",
                                 onClick = {
                                     if (onOpenTvRemote != null) {
-                                        onOpenTvRemote()
+                                        onOpenTvRemote(tv)
                                     } else {
                                         onDismiss()
                                     }
@@ -421,7 +442,7 @@ fun CastPickerSheet(
                             .playerPressable(
                                 role = Role.Button,
                                 onClickLabel = "Pair or connect to Euthopiar TV",
-                                onClick = onOpenTvRemote
+                                onClick = { onOpenTvRemote(null) }
                             )
                             .padding(horizontal = Dimens.spacing16, vertical = Dimens.spacing12),
                         verticalAlignment = Alignment.CenterVertically,

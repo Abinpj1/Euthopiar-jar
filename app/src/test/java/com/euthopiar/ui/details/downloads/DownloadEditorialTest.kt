@@ -129,6 +129,15 @@ class DownloadEditorialTest {
     }
 
     @Test
+    fun testRankAndPartition_lowSeedTorrentsWithDirect_prefersDirectAsHero() {
+        val streams = listOf(torrentLowSeed, torrentPoorSeed, directStream1, directStream2)
+        val ranked = DownloadTokens.rankAndPartitionStreams(streams)
+
+        assertEquals(directStream1, ranked.hero)
+        assertEquals(listOf(directStream2, torrentLowSeed, torrentPoorSeed), ranked.remaining)
+    }
+
+    @Test
     fun testRankAndPartition_emptyList() {
         val ranked = DownloadTokens.rankAndPartitionStreams(emptyList())
         assertNull(ranked.hero)

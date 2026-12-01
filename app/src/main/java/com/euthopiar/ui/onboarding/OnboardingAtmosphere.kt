@@ -166,20 +166,16 @@ fun Modifier.onboardingGlassSurface(
     shape: Shape,
     hazeState: HazeState? = null,
     isAmoled: Boolean = false,
-    customFill: Color = OnboardingTokens.GlassFill,
-    fallbackFill: Color = EuthopiarGlassTokens.fallbackFill(isAmoled),
+    customFill: Color? = null,
+    fallbackFill: Color? = null,
     borderAlpha: Float = 0.16f,
 ): Modifier = composed {
     val uiBlurEnabled = LocalUiBlurEnabled.current
     val resolvedAmoled = isAmoled || LocalAmoledMode.current
     val isLiquidGlass = LocalGlassStyle.current == GlassStyle.LIQUID
     val isLowEnd = LocalContext.current.isLowEndHardware()
-    val resolvedFallback = if (fallbackFill == EuthopiarGlassTokens.fallbackFill(false) && resolvedAmoled) {
-        EuthopiarGlassTokens.fallbackFill(true)
-    } else {
-        fallbackFill
-    }
-    val explicitTintOverride = customFill.takeIf {
+    val resolvedFallback = fallbackFill ?: EuthopiarGlassTokens.fallbackFill(resolvedAmoled)
+    val explicitTintOverride = customFill?.takeIf {
         it != OnboardingTokens.GlassFill && it != Color(0xCC0D1017)
     }
     val canBlur = uiBlurEnabled && !isLowEnd && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && hazeState != null

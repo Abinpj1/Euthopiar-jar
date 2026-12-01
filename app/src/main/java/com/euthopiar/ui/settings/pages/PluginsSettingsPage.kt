@@ -484,6 +484,13 @@ fun PluginsSettingsPage(
                                             letterSpacing = 1.1.sp
                                         )
                                     )
+                                    Text(
+                                        text = "Supports Euthopiar Official Plugins & Nuvio-compatible JS repositories. Tap Sync below for official curated sources.",
+                                        style = TextStyle(
+                                            color = PluginsGlassTokens.TextSecondary,
+                                            fontSize = 12.sp
+                                        )
+                                    )
 
                                     PluginsGlassInputField(
                                         value = repoUrlInput,
@@ -858,6 +865,13 @@ fun PluginsSettingsPage(
                                             fontSize = 11.sp,
                                             fontWeight = FontWeight.Medium,
                                             letterSpacing = 1.1.sp
+                                        )
+                                    )
+                                    Text(
+                                        text = "Install any Stremio HTTP addon (manifest.json or stremio://) for additional Movies, Series, Anime, Debrid, and Torrent catalogs & streams.",
+                                        style = TextStyle(
+                                            color = PluginsGlassTokens.TextSecondary,
+                                            fontSize = 12.sp
                                         )
                                     )
 
@@ -1875,9 +1889,9 @@ private fun P2pStreamPreferenceCard(
     modifier: Modifier = Modifier
 ) {
     val subtitle = when {
-        p2pEnabled -> "BitTorrent & magnet swarm sources active alongside direct URLs"
-        hasActiveDebrid -> "Swarm disabled — Direct HTTPS & Debrid-cached torrents only"
-        else -> "P2P disabled — Only direct HTTPS / HLS / DASH streams shown"
+        p2pEnabled -> "Streams torrents directly from peers (needs active seeds/Wi-Fi, or Debrid for instant speeds). Turn off for Direct servers only."
+        hasActiveDebrid -> "Peer swarm off — Direct HTTPS & Debrid-cached torrents only"
+        else -> "P2P off — Showing fast Direct HTTPS / HLS servers only"
     }
 
     Row(

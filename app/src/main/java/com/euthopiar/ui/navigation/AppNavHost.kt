@@ -5,7 +5,14 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -405,6 +412,34 @@ fun AppNavHost(
                 }
             }
             return@CompositionLocalProvider
+        }
+
+        val tvManager = remember { com.euthopiar.data.tv.TvCompanionManager.getInstance(context) }
+        val tvConnState by tvManager.connectionState.collectAsState()
+        val connectedTv by tvManager.connectedTv.collectAsState()
+        val tvNowPlaying by tvManager.nowPlaying.collectAsState()
+        var showGlobalTvRemoteSheet by remember { mutableStateOf(false) }
+        var dismissedPillForTvId by remember { mutableStateOf<String?>(null) }
+
+        LaunchedEffect(tvConnState) {
+            if (tvConnState == com.euthopiar.data.tv.TvConnectionState.DISCONNECTED) {
+                dismissedPillForTvId = null
+            }
+        }
+
+        LaunchedEffect(tvManager) {
+            tvManager.pairEvents.collect { event ->
+                when (event) {
+                    is com.euthopiar.data.tv.TvPairEvent.Paired -> {
+                        dismissedPillForTvId = null
+                        snackbarController.show("Paired with ${event.tv.name}")
+                        showGlobalTvRemoteSheet = true
+                    }
+                    is com.euthopiar.data.tv.TvPairEvent.Failed -> {
+                        snackbarController.show(event.message)
+                    }
+                }
+            }
         }
 
         val showNavRail = windowDimensions.useSideNavigationRail && !isFullscreen
@@ -1457,6 +1492,54 @@ fun AppNavHost(
                     }
             )
 
+            val activeConnectedTv = connectedTv
+            val showTvQuickPill = activeConnectedTv != null &&
+                tvConnState == com.euthopiar.data.tv.TvConnectionState.CONNECTED &&
+                !currentRoute.startsWith("player") &&
+                currentRoute != "settings/tv_companion" &&
+                dismissedPillForTvId != activeConnectedTv.id
+
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .zIndex(175f)
+                    .padding(horizontal = Dimens.spacing16),
+                contentAlignment = Alignment.BottomCenter
+            ) {
+                AnimatedVisibility(
+                    visible = showTvQuickPill,
+                    enter = if (reduceMotion) fadeIn(tween(0)) else fadeIn(tween(Motion.DurationEnter)) + slideInVertically(tween(Motion.DurationEnter)) { it / 2 },
+                    exit = if (reduceMotion) fadeOut(tween(0)) else fadeOut(tween(Motion.DurationExit)) + slideOutVertically(tween(Motion.DurationExit)) { it / 2 },
+                    modifier = Modifier
+                        .padding(bottom = Dimens.spacing12 + navBarBottomInset)
+                        .graphicsLayer {
+                            translationY = -(snackbarLiftProgress * snackbarExtraLiftPx)
+                        }
+                ) {
+                    if (activeConnectedTv != null) {
+                        TvQuickRemotePill(
+                            tvName = activeConnectedTv.name,
+                            nowPlaying = tvNowPlaying,
+                            hazeState = overlayHazeState,
+                            isAmoled = isAmoledMode,
+                            onOpenRemote = { showGlobalTvRemoteSheet = true },
+                            onTogglePlayPause = {
+                                tvManager.sendCommandAsync(
+                                    com.euthopiar.data.tv.TvRemoteCommand(command = "play_pause")
+                                )
+                            },
+                            onDismiss = { dismissedPillForTvId = activeConnectedTv.id }
+                        )
+                    }
+                }
+            }
+
+            if (showGlobalTvRemoteSheet) {
+                com.euthopiar.ui.tv.TvCompanionSheet(
+                    onDismiss = { showGlobalTvRemoteSheet = false }
+                )
+            }
+
             SpotlightWalkthroughOverlay(
                 coordinator = WalkthroughCoordinator.instance,
                 hazeState = overlayHazeState,
@@ -1470,6 +1553,101 @@ fun AppNavHost(
             )
         }
     }
+        }
+    }
+}
+
+@Composable
+private fun TvQuickRemotePill(
+    tvName: String,
+    nowPlaying: com.euthopiar.data.tv.TvNowPlayingState?,
+    hazeState: dev.chrisbanes.haze.HazeState,
+    isAmoled: Boolean,
+    onOpenRemote: () -> Unit,
+    onTogglePlayPause: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val pillShape = RoundedCornerShape(999.dp)
+    val npTitle = nowPlaying?.title?.takeIf { it.isNotBlank() }
+    val epTag = com.euthopiar.data.tv.TvCompanionProtocol.formatEpisodeTag(
+        nowPlaying?.seasonNumber,
+        nowPlaying?.episodeNumber
+    )
+    val subtitle = when {
+        npTitle != null && epTag != null -> "$npTitle · $epTag"
+        npTitle != null -> npTitle
+        else -> "Tap for remote"
+    }
+
+    Row(
+        modifier = Modifier
+            .widthIn(max = 340.dp)
+            .euthopiarGlassCard(
+                shape = pillShape,
+                hazeState = hazeState,
+                isAmoled = isAmoled,
+                useSpecularBrush = true
+            )
+            .border(
+                width = 0.75.dp,
+                color = androidx.compose.ui.graphics.Color.White.copy(alpha = 0.16f),
+                shape = pillShape
+            )
+            .pressable(scaleDown = 0.98f, onClick = onOpenRemote)
+            .padding(start = Dimens.spacing16, end = Dimens.spacing8, top = Dimens.spacing8, bottom = Dimens.spacing8),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Dimens.spacing8)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(8.dp)
+                .background(EuthopiarColors.Success, CircleShape)
+        )
+        Column(
+            modifier = Modifier.weight(1f, fill = false)
+        ) {
+            Text(
+                text = tvName,
+                style = AppTypography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                color = androidx.compose.ui.graphics.Color.White,
+                maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+            )
+            Text(
+                text = subtitle,
+                style = AppTypography.labelSmall,
+                color = androidx.compose.ui.graphics.Color.White.copy(alpha = 0.65f),
+                maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+            )
+        }
+        if (npTitle != null && nowPlaying != null) {
+            IconButton(
+                onClick = onTogglePlayPause,
+                modifier = Modifier.size(34.dp)
+            ) {
+                Icon(
+                    imageVector = if (nowPlaying.isPlaying) {
+                        com.euthopiar.ui.icons.LucideIcons.Pause
+                    } else {
+                        com.euthopiar.ui.icons.LucideIcons.Play
+                    },
+                    contentDescription = if (nowPlaying.isPlaying) "Pause TV" else "Resume TV",
+                    tint = androidx.compose.ui.graphics.Color.White,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
+        }
+        IconButton(
+            onClick = onDismiss,
+            modifier = Modifier.size(34.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.Close,
+                contentDescription = "Hide TV pill",
+                tint = androidx.compose.ui.graphics.Color.White.copy(alpha = 0.68f),
+                modifier = Modifier.size(16.dp)
+            )
         }
     }
 }

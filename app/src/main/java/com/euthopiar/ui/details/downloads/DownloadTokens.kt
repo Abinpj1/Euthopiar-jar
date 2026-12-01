@@ -134,50 +134,73 @@ object DownloadTokens {
     }
 
     /**
-     * Best-match ranking rule:
-     * - Among torrent sources, pick the highest seed count.
-     * - If there are no torrents, use the first direct source.
-     * - Sort remaining rows by seeds descending, and slot direct sources after any
-     *   torrent with 100 or more seeds and before the rest.
+     * Ranks and partitions streams for editorial presentation:
+     * - If [preferredHeight] is set and matching streams exist, pick the Hero from that pool
+     *   while still preferring healthy sources (torrent >= [directSeedThreshold] seeds, else direct CDN).
+     * - Without [preferredHeight] ("Auto"), pick highest-seeded torrent if >= [directSeedThreshold],
+     *   otherwise prefer the first Direct CDN source ahead of low-seed torrents.
+     * - Sort remaining rows: torrents >= [directSeedThreshold] seeds -> direct sources -> low-seed torrents.
      */
     fun rankAndPartitionStreams(
         streams: List<StreamItem>,
-        directSeedThreshold: Int = DIRECT_SOURCE_SEED_THRESHOLD
+        directSeedThreshold: Int = DIRECT_SOURCE_SEED_THRESHOLD,
+        preferredHeight: Int? = null
     ): RankedStreams {
         if (streams.isEmpty()) {
             return RankedStreams(hero = null, remaining = emptyList())
         }
 
-        val torrents = streams.filter { it.isTorrentStream }
-        val directs = streams.filter { !it.isTorrentStream }
+        val matchingPreferred = preferredHeight
+            ?.let { target -> streams.filter { streamHeight(it) == target } }
+            ?.takeIf { it.isNotEmpty() }
 
-        val hero: StreamItem
-        val remainingPool: List<StreamItem>
+        val hero = pickHealthyHeroFromPool(
+            pool = matchingPreferred ?: streams,
+            directSeedThreshold = directSeedThreshold
+        )
 
-        if (torrents.isNotEmpty()) {
-            val heroCandidate = torrents.maxByOrNull { it.seeders ?: 0 } ?: torrents.first()
-            val heroIndex = torrents.indexOfFirst { it === heroCandidate }.takeIf { it >= 0 } ?: 0
-            hero = torrents[heroIndex]
-            val remainingTorrents = torrents.filterIndexed { index, _ -> index != heroIndex }
-            val (highSeedTorrents, lowerSeedTorrents) = remainingTorrents.partition {
-                (it.seeders ?: 0) >= directSeedThreshold
-            }
-            val sortedHigh = highSeedTorrents.sortedByDescending { it.seeders ?: 0 }
-            val sortedLow = lowerSeedTorrents.sortedByDescending { it.seeders ?: 0 }
-            remainingPool = sortedHigh + directs + sortedLow
-        } else {
-            hero = directs.first()
-            remainingPool = directs.drop(1)
-        }
+        val remainingStreams = streams.filter { it !== hero }
+        val (highSeedTorrents, lowerSeedTorrents) = remainingStreams
+            .filter { it.isTorrentStream }
+            .partition { (it.seeders ?: 0) >= directSeedThreshold }
+        val remainingDirects = remainingStreams.filter { !it.isTorrentStream }
+
+        val remainingPool =
+            highSeedTorrents.sortedByDescending { it.seeders ?: 0 } +
+                remainingDirects +
+                lowerSeedTorrents.sortedByDescending { it.seeders ?: 0 }
 
         return RankedStreams(hero = hero, remaining = remainingPool)
     }
+
+    private fun pickHealthyHeroFromPool(
+        pool: List<StreamItem>,
+        directSeedThreshold: Int
+    ): StreamItem {
+        val poolTorrents = pool.filter { it.isTorrentStream }
+        val poolDirects = pool.filter { !it.isTorrentStream }
+        val poolHasHealthyTorrent = poolTorrents.any { (it.seeders ?: 0) >= directSeedThreshold }
+        return if (poolTorrents.isNotEmpty() && (poolHasHealthyTorrent || poolDirects.isEmpty())) {
+            poolTorrents.maxByOrNull { it.seeders ?: 0 } ?: poolTorrents.first()
+        } else {
+            poolDirects.firstOrNull() ?: pool.first()
+        }
+    }
+
+    /** Vertical resolution height for [stream] (0 when unknown). */
+    fun streamHeight(stream: StreamItem): Int =
+        com.euthopiar.ui.player.streamHeightFromMetadata(stream.quality, stream.name, stream.title)
 
     /**
      * Extracts resolution from quality or stream title/name (e.g., "4K 2160p", "1080p", "720p", "480p").
      */
     fun extractResolution(quality: String?, fallbackName: String? = null): String? {
-        val target = quality?.takeIf { it.isNotBlank() } ?: fallbackName ?: return null
+        quality?.takeIf { it.isNotBlank() }?.let { extractResolutionFromSingle(it) }?.let { return it }
+        fallbackName?.takeIf { it.isNotBlank() }?.let { extractResolutionFromSingle(it) }?.let { return it }
+        return quality?.trim()?.takeIf { Regex("""\b\d{3,4}[pP]\b""").containsMatchIn(it) }
+    }
+
+    private fun extractResolutionFromSingle(target: String): String? {
         val upper = target.uppercase(Locale.US)
         when {
             Regex("""\b2160P?\b""").containsMatchIn(upper) -> return "4K 2160p"
@@ -189,12 +212,11 @@ object DownloadTokens {
         }
         val stripped = upper.replace(Regex("""\b(?:4KHDHUB|DS4K|HDRIP|HDTS|HDTV|HDTC|HDCAM)\b"""), " ")
         return when {
-            stripped.contains("4K") || stripped.contains("UHD") -> "4K 2160p"
-            stripped.contains("2K") -> "1440p"
-            stripped.contains("FHD") -> "1080p"
+            Regex("""\b(?:4K|UHD)\b""").containsMatchIn(stripped) || stripped.contains("4KHDR") -> "4K 2160p"
+            Regex("""\b2K\b""").containsMatchIn(stripped) -> "1440p"
+            Regex("""\bFHD\b""").containsMatchIn(stripped) -> "1080p"
             Regex("""\bHD\b""").containsMatchIn(stripped) -> "720p"
             Regex("""\bSD\b""").containsMatchIn(stripped) -> "480p"
-            quality != null && Regex("""\b\d{3,4}[pP]\b""").containsMatchIn(quality) -> quality.trim()
             else -> null
         }
     }

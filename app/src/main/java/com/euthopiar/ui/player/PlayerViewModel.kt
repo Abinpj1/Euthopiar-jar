@@ -453,13 +453,7 @@ class PlayerViewModel(
         registerNetworkCallback()
         viewModelScope.launch {
             preferencesRepository.defaultQuality.collect { q ->
-                sortPrefHeight = when {
-                    q.contains("4K", ignoreCase = true) || q.contains("2160", ignoreCase = true) -> 2160
-                    q.contains("1440", ignoreCase = true) || q.contains("2K", ignoreCase = true) -> 1440
-                    q.contains("720", ignoreCase = true) -> 720
-                    q.contains("480", ignoreCase = true) -> 480
-                    else -> 1080
-                }
+                sortPrefHeight = qualityPreferenceHeight(q)
             }
         }
     }
@@ -1948,13 +1942,7 @@ class PlayerViewModel(
                                 val needsStart = !userExplicitServerSelection && (!hasStartedPlayback || _uiState.value.errorMessage != null || _uiState.value.userError != null || (curSelected != null && curSelected.id in failedServerIds))
                                 if (needsStart) {
                                     val prefQualityStr = preferencesRepository.defaultQuality.firstOrNull() ?: "Auto"
-                                    val prefHeight = when {
-                                        prefQualityStr.contains("4K", ignoreCase = true) || prefQualityStr.contains("2160", ignoreCase = true) -> 2160
-                                        prefQualityStr.contains("1440", ignoreCase = true) || prefQualityStr.contains("2K", ignoreCase = true) -> 1440
-                                        prefQualityStr.contains("720", ignoreCase = true) -> 720
-                                        prefQualityStr.contains("480", ignoreCase = true) -> 480
-                                        else -> 1080
-                                    }
+                                    val prefHeight = qualityPreferenceHeight(prefQualityStr)
 
                                     if (isPrimeCandidate(option, hasDebrid, prefHeight)) {
                                         // Immediate 0ms start for prime candidate
@@ -1967,10 +1955,12 @@ class PlayerViewModel(
                                             playStreamSource(option.streamSource, collectedSubtitles, seekToPosition = resumePosition)
                                         }
                                     } else if (!hasStartedPlayback) {
-                                        // 450ms readiness window
+                                        // Dynamic readiness window: wait longer if first arrival is unverified 3rd-party
+                                        val isLowConfidenceThirdParty = !option.streamSource.isOfficialProvider && option.streamSource.matchScore < 0.80
+                                        val readinessWindowMs = if (isLowConfidenceThirdParty) 1400L else 450L
                                         if (fastStartJob == null || !fastStartJob!!.isActive) {
                                             fastStartJob = viewModelScope.launch {
-                                                delay(450L)
+                                                delay(readinessWindowMs)
                                                 if (isActive && !hasStartedPlayback) {
                                                     hasStartedPlayback = true
                                                     playbackStartTimestampMs = System.currentTimeMillis()
@@ -2193,11 +2183,7 @@ class PlayerViewModel(
                 if (!hasStartedPlayback && _uiState.value.availableServers.isNotEmpty()) {
                     val hasDebrid = isUserDebridActive()
                     val prefQualityStr = preferencesRepository.defaultQuality.firstOrNull() ?: "Auto"
-                    val prefHeight = when {
-                        prefQualityStr.contains("4K", ignoreCase = true) || prefQualityStr.contains("2160", ignoreCase = true) -> 2160
-                        prefQualityStr.contains("720", ignoreCase = true) -> 720
-                        else -> 1080
-                    }
+                    val prefHeight = qualityPreferenceHeight(prefQualityStr)
                     val candidates = _uiState.value.availableServers.filter {
                         it.id !in failedServerIds && it.healthCategory != ServerHealthCategory.UNWATCHABLE
                     }
@@ -2688,10 +2674,24 @@ class PlayerViewModel(
                         try {
                             _uiState.update { it.copy(isLoading = true, isBuffering = true) }
                             com.euthopiar.core.p2p.P2pStreamingEngine.initialize(getApplication())
-                            val loopbackUrl = com.euthopiar.core.p2p.P2pStreamingEngine.startStream(p2pRequest)
+                            val loopbackUrl = kotlinx.coroutines.withTimeout(30_000L) {
+                                com.euthopiar.core.p2p.P2pStreamingEngine.startStream(p2pRequest)
+                            }
                             ensureActive()
                             observeP2pEngineState()
                             currentSource = currentSource.copy(url = loopbackUrl)
+                        } catch (timeout: kotlinx.coroutines.TimeoutCancellationException) {
+                            try { com.euthopiar.core.p2p.P2pStreamingEngine.stopStream(evictTorrent = true) } catch (_: Throwable) {}
+                            val err = "No active P2P peers found — try a Direct server, a higher-seed source, or connect Debrid in Settings."
+                            val srv = _uiState.value.selectedServer
+                            if (srv != null) failedServerIds.add(srv.id)
+                            if (_uiState.value.smartFailoverEnabled) {
+                                triggerFailover(err)
+                            } else {
+                                showToast(err)
+                                _uiState.update { it.copy(isLoading = false, isBuffering = false, userError = com.euthopiar.ui.util.UserError.SourceUnavailable, errorMessage = err) }
+                            }
+                            return@launch
                         } catch (e: Exception) {
                             if (e is kotlinx.coroutines.CancellationException) throw e
                             val err = e.message ?: "Failed to start P2P stream"
@@ -2742,10 +2742,24 @@ class PlayerViewModel(
                             if (p2pRequest != null) {
                                 try {
                                     com.euthopiar.core.p2p.P2pStreamingEngine.initialize(getApplication())
-                                    val loopbackUrl = com.euthopiar.core.p2p.P2pStreamingEngine.startStream(p2pRequest)
+                                    val loopbackUrl = kotlinx.coroutines.withTimeout(30_000L) {
+                                        com.euthopiar.core.p2p.P2pStreamingEngine.startStream(p2pRequest)
+                                    }
                                     ensureActive()
                                     observeP2pEngineState()
                                     currentSource = currentSource.copy(url = loopbackUrl)
+                                } catch (timeout: kotlinx.coroutines.TimeoutCancellationException) {
+                                    try { com.euthopiar.core.p2p.P2pStreamingEngine.stopStream(evictTorrent = true) } catch (_: Throwable) {}
+                                    val err = "No active P2P peers found — try a Direct server, a higher-seed source, or connect Debrid in Settings."
+                                    val srv = _uiState.value.selectedServer
+                                    if (srv != null) failedServerIds.add(srv.id)
+                                    if (_uiState.value.smartFailoverEnabled) {
+                                        triggerFailover(err)
+                                    } else {
+                                        showToast(err)
+                                        _uiState.update { it.copy(isLoading = false, isBuffering = false, userError = com.euthopiar.ui.util.UserError.SourceUnavailable, errorMessage = err) }
+                                    }
+                                    return@launch
                                 } catch (p2pErr: Exception) {
                                     if (p2pErr is kotlinx.coroutines.CancellationException) throw p2pErr
                                     val err = resolveResult.exceptionOrNull()?.message ?: "Debrid resolution failed"
@@ -3445,17 +3459,16 @@ class PlayerViewModel(
             currentAudioLabel
         ).joinToString(" ")
 
-        // Resolution: e.g. "4K", "1440p", "1080p", "720p"
-        val height = vFormat?.height?.takeIf { it > 0 } ?: _uiState.value.selectedQuality.height ?: 0
-        val width = vFormat?.width?.takeIf { it > 0 } ?: 0
-        val resolutionBadge = when {
-            height >= 2160 || width >= 3800 || combinedMeta.contains("4K", ignoreCase = true) || combinedMeta.contains("2160") -> "4K"
-            height >= 1440 || width >= 2500 || combinedMeta.contains("1440") -> "1440p"
-            height >= 1080 || width >= 1900 || combinedMeta.contains("1080") -> "1080p"
-            height >= 720 || width >= 1200 || combinedMeta.contains("720") -> "720p"
-            height in 1..719 -> "${height}p"
-            else -> null
-        }
+        // Resolution: strictly trust actual decoded ExoPlayer dimensions first;
+        // fall back to word-boundary metadata parsing only before decoder format is available.
+        val vHeight = vFormat?.height?.takeIf { it > 0 } ?: 0
+        val vWidth = vFormat?.width?.takeIf { it > 0 } ?: 0
+        val resolutionBadge = resolveAccurateResolutionBadge(
+            decodedWidth = vWidth,
+            decodedHeight = vHeight,
+            selectedQualityHeight = _uiState.value.selectedQuality.height?.takeIf { it > 0 } ?: 0,
+            fallbackMeta = combinedMeta
+        )
 
         // Dynamic Range: Dolby Vision, HDR10+, HDR10, HLG HDR, HDR
         val mime = vFormat?.sampleMimeType ?: ""
@@ -3775,21 +3788,7 @@ class PlayerViewModel(
         return 0
     }
 
-    fun parseResolutionHeight(label: String): Int {
-        val clean = label.lowercase()
-        return when {
-            clean.contains("4k") || clean.contains("2160") || clean.contains("uhd") -> 2160
-            clean.contains("1440") || clean.contains("2k") || clean.contains("qhd") -> 1440
-            clean.contains("1080") || clean.contains("fhd") -> 1080
-            clean.contains("720") || clean.contains("hd") -> 720
-            clean.contains("480") || clean.contains("sd") -> 480
-            clean.contains("360") -> 360
-            else -> {
-                val num = Regex("""(\d{3,4})p""").find(clean)?.groupValues?.get(1)?.toIntOrNull()
-                num ?: 0
-            }
-        }
-    }
+    fun parseResolutionHeight(label: String): Int = parseResolutionHeightFromMeta(label)
 
     fun labelForHeight(h: Int): String {
         return when {
@@ -3859,6 +3858,9 @@ class PlayerViewModel(
         } else if (matchScore > 0.0) {
             score += (matchScore * 100.0)
         }
+        if (src.isOfficialProvider) {
+            score += 60.0
+        }
 
         // 3. Resolution & Codec Compatibility Tier
         val height = parseResolutionHeight(option.resolutionLabel.ifBlank { src.quality })
@@ -3924,6 +3926,7 @@ class PlayerViewModel(
 
     fun isPrimeCandidate(option: ServerSourceOption, hasDebrid: Boolean, prefHeight: Int = 1080): Boolean {
         val src = option.streamSource
+        if (!src.isOfficialProvider && src.matchScore < 0.80) return false
         if (src.matchScore < 0.75) return false
         val url = src.url.lowercase()
         val isTorrent = src.infoHash != null || url.startsWith("magnet:") || url.startsWith("torrent:") || url.startsWith("torrent://") || com.euthopiar.core.p2p.extractP2pStreamRequest(src.url, src.infoHash) != null
@@ -6502,4 +6505,63 @@ class PlayerViewModel(
         onExitPlayer()
         super.onCleared()
     }
+}
+
+private val RESOLUTION_BRAND_NOISE_REGEX =
+    Regex("""(?i)\b(?:4khdhub|ds4k|4k\s*remaster(?:ed)?|hdr10\+?|hdr|hdrip|hdts|hdtv|hdtc|hdcam)\b""")
+
+private fun heightToBadge(height: Int): String? = when {
+    height >= 2160 -> "4K"
+    height >= 1440 -> "1440p"
+    height >= 1080 -> "1080p"
+    height >= 720 -> "720p"
+    height in 1..719 -> "${height}p"
+    else -> null
+}
+
+internal fun parseResolutionHeightFromMeta(label: String): Int {
+    if (label.isBlank()) return 0
+    val cleaned = label
+        .replace('_', ' ')
+        .replace(RESOLUTION_BRAND_NOISE_REGEX, " ")
+        .lowercase(java.util.Locale.US)
+    return when {
+        Regex("""\b2160p?\b(?!\s*(?:mb|gb|kb|kbps|mbps|hz|fps))""").containsMatchIn(cleaned) ||
+            Regex("""\b(?:4k|uhd)\b""").containsMatchIn(cleaned) -> 2160
+        Regex("""\b1440p?\b(?!\s*(?:mb|gb|kb|kbps|mbps|hz|fps))""").containsMatchIn(cleaned) ||
+            Regex("""\b(?:2k|qhd)\b""").containsMatchIn(cleaned) -> 1440
+        Regex("""\b1080p?\b(?!\s*(?:mb|gb|kb|kbps|mbps|hz|fps))""").containsMatchIn(cleaned) ||
+            Regex("""\bfhd\b""").containsMatchIn(cleaned) -> 1080
+        Regex("""\b720p?\b(?!\s*(?:mb|gb|kb|kbps|mbps|hz|fps))""").containsMatchIn(cleaned) ||
+            Regex("""\bhd\b""").containsMatchIn(cleaned) -> 720
+        Regex("""\b480p?\b(?!\s*(?:mb|gb|kb|kbps|mbps|hz|fps))""").containsMatchIn(cleaned) ||
+            Regex("""\bsd\b""").containsMatchIn(cleaned) -> 480
+        Regex("""\b360p?\b(?!\s*(?:mb|gb|kb|kbps|mbps|hz|fps))""").containsMatchIn(cleaned) -> 360
+        else -> Regex("""\b(\d{3,4})p\b""").find(cleaned)?.groupValues?.get(1)?.toIntOrNull() ?: 0
+    }
+}
+
+internal fun resolveAccurateResolutionBadge(
+    decodedWidth: Int,
+    decodedHeight: Int,
+    selectedQualityHeight: Int = 0,
+    fallbackMeta: String = ""
+): String? {
+    // 1. Actual decoded frame dimensions (CinemaScope-aware width thresholds)
+    if (decodedHeight > 0 || decodedWidth > 0) {
+        return when {
+            decodedHeight >= 2100 || decodedWidth >= 3800 -> "4K"
+            decodedHeight >= 1400 || decodedWidth >= 2500 -> "1440p"
+            decodedHeight >= 1000 || decodedWidth >= 1900 -> "1080p"
+            decodedHeight >= 680 || decodedWidth >= 1200 -> "720p"
+            decodedHeight in 1..679 -> "${decodedHeight}p"
+            else -> null
+        }
+    }
+    // 2. Explicitly selected quality height
+    if (selectedQualityHeight > 0) {
+        return heightToBadge(selectedQualityHeight)
+    }
+    // 3. Brand-stripped word-boundary fallback (ignores "4KHDHub", "1440MB", "2kbps", etc.)
+    return heightToBadge(parseResolutionHeightFromMeta(fallbackMeta))
 }

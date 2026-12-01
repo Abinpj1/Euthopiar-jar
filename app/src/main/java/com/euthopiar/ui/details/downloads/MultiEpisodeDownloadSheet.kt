@@ -52,6 +52,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -69,6 +70,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
@@ -158,7 +160,11 @@ fun MultiEpisodeDownloadSheet(
     }
 
     var selectedFilter by remember { mutableStateOf(BatchEpisodeFilter.UNWATCHED) }
-    var preferredQuality by remember { mutableStateOf(BatchPreferredQuality.BEST) }
+    val batchContext = LocalContext.current
+    val defaultQuality by remember { com.euthopiar.data.preferences.PreferencesRepository.getInstance(batchContext) }
+        .defaultQuality.collectAsState(initial = "Auto")
+    var userSelectedQuality by remember { mutableStateOf<BatchPreferredQuality?>(null) }
+    val preferredQuality = userSelectedQuality ?: BatchPreferredQuality.fromDefaultQuality(defaultQuality)
     var preferSameProvider by remember { mutableStateOf(true) }
 
     val seasonEpisodes = remember(detail.episodes, activeSeason) {
@@ -430,7 +436,7 @@ fun MultiEpisodeDownloadSheet(
                                 enabled = !batchState.isRunning,
                                 onClick = {
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    preferredQuality = quality
+                                    userSelectedQuality = quality
                                 }
                             )
                         }

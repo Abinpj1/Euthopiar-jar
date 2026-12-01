@@ -470,9 +470,15 @@ fun EditorialDownloadContent(
         }
     }
 
-    // Rank best match and remaining rows
-    val ranked = remember(filteredStreams) {
-        DownloadTokens.rankAndPartitionStreams(filteredStreams)
+    // Rank best match (honoring explicit Default Stream Quality when available) and remaining rows
+    val sheetContext = LocalContext.current
+    val defaultQuality by remember { PreferencesRepository.getInstance(sheetContext) }
+        .defaultQuality.collectAsState(initial = "Auto")
+    val ranked = remember(filteredStreams, defaultQuality) {
+        DownloadTokens.rankAndPartitionStreams(
+            streams = filteredStreams,
+            preferredHeight = com.euthopiar.ui.player.explicitQualityPreferenceHeight(defaultQuality)
+        )
     }
     val heroStream = ranked.hero
     val remainingStreams = ranked.remaining
@@ -669,37 +675,62 @@ fun EditorialDownloadContent(
                     } else {
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.Center
+                            verticalArrangement = Arrangement.Center,
+                            modifier = Modifier.padding(horizontal = Dimens.spacing16)
                         ) {
                             Text(
                                 text = when (selectedTab) {
-                                    DownloadTab.P2P -> "No P2P sources available"
+                                    DownloadTab.P2P -> "No P2P torrent sources available"
                                     DownloadTab.DIRECT -> "No direct sources available"
                                     DownloadTab.ALL -> "No sources for this filter"
                                 },
                                 style = TextStyle(
                                     fontFamily = AppFontFamily,
-                                    fontWeight = FontWeight.Normal,
+                                    fontWeight = FontWeight.Medium,
                                     fontSize = 14.sp,
                                     color = DownloadTokens.textMuted
                                 ),
                                 textAlign = TextAlign.Center
                             )
+                            if (selectedTab == DownloadTab.P2P) {
+                                Spacer(modifier = Modifier.height(Dimens.spacing8))
+                                Text(
+                                    text = "P2P downloads directly from BitTorrent peers and requires a torrent addon (e.g. Torrentio) with active seeds or a Debrid account. Use Direct for instant CDN downloads.",
+                                    style = TextStyle(
+                                        fontFamily = AppFontFamily,
+                                        fontWeight = FontWeight.Normal,
+                                        fontSize = 12.sp,
+                                        color = DownloadTokens.textMuted.copy(alpha = 0.85f)
+                                    ),
+                                    textAlign = TextAlign.Center
+                                )
+                            }
                             if (selectedTab != DownloadTab.ALL && allStreams.isNotEmpty()) {
                                 Spacer(modifier = Modifier.height(Dimens.spacing8))
+                                val hasDirectStreams = allStreams.any { !it.isTorrentStream }
                                 Box(
                                     modifier = Modifier
                                         .defaultMinSize(minWidth = Dimens.minTouchTarget, minHeight = Dimens.minTouchTarget)
                                         .clickable(
                                             interactionSource = remember { MutableInteractionSource() },
                                             indication = null,
-                                            onClick = { selectedTab = DownloadTab.ALL }
+                                            onClick = {
+                                                selectedTab = if (selectedTab == DownloadTab.P2P && hasDirectStreams) {
+                                                    DownloadTab.DIRECT
+                                                } else {
+                                                    DownloadTab.ALL
+                                                }
+                                            }
                                         )
                                         .padding(horizontal = Dimens.spacing12),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Text(
-                                        text = "View all sources",
+                                        text = if (selectedTab == DownloadTab.P2P && hasDirectStreams) {
+                                            "Switch to Direct"
+                                        } else {
+                                            "View all sources"
+                                        },
                                         style = TextStyle(
                                             fontFamily = AppFontFamily,
                                             fontWeight = FontWeight.Medium,

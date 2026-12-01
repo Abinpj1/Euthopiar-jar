@@ -380,11 +380,14 @@ fun MediaDetailsScreen(
     val tvCoroutineScope = rememberCoroutineScope()
     val tvManager = remember { com.euthopiar.data.tv.TvCompanionManager.getInstance(context) }
     val tvConnState by tvManager.connectionState.collectAsState()
+    val connectedTv by tvManager.connectedTv.collectAsState()
+    val isTvConnected = tvConnState == com.euthopiar.data.tv.TvConnectionState.CONNECTED
     val openPlayOnTv: (
         com.euthopiar.core.model.MediaDetail,
         EpisodeItem?,
-        com.euthopiar.data.local.PlaybackHistoryEntity?
-    ) -> Unit = { detailItem, targetEp, resumePlayback ->
+        com.euthopiar.data.local.PlaybackHistoryEntity?,
+        Boolean
+    ) -> Unit = { detailItem, targetEp, resumePlayback, autoSendIfConnected ->
         val activeProfileId = com.euthopiar.data.profile.ProfileManager
             .getInstance(context)
             .activeProfile
@@ -407,19 +410,28 @@ fun MediaDetailsScreen(
             backdropUrl = detailItem.backdropUrl ?: detailItem.posterUrl,
             profileId = activeProfileId
         )
-        pendingTvHandoff = payload
-        if (tvConnState == com.euthopiar.data.tv.TvConnectionState.CONNECTED) {
+        val epTag = com.euthopiar.data.tv.TvCompanionProtocol.formatEpisodeTag(
+            targetEp?.seasonNumber,
+            targetEp?.episodeNumber
+        )
+        val handoffLabel = if (epTag != null) "${detailItem.title} · $epTag" else detailItem.title
+        if (autoSendIfConnected && isTvConnected) {
+            pendingTvHandoff = null
             tvCoroutineScope.launch {
                 val res = tvManager.playOnTv(payload)
                 if (res.isSuccess) {
-                    snackbarController.show("Sent \"${detailItem.title}\" to Euthopiar TV")
-                    pendingTvHandoff = null
+                    val tvName = connectedTv?.name ?: "Euthopiar TV"
+                    snackbarController.show("Playing \"$handoffLabel\" on $tvName")
                 } else {
+                    pendingTvHandoff = payload
                     snackbarController.show(res.exceptionOrNull()?.message ?: "Could not reach Euthopiar TV")
+                    showTvCompanionSheet = true
                 }
             }
+        } else {
+            pendingTvHandoff = payload
+            showTvCompanionSheet = true
         }
-        showTvCompanionSheet = true
     }
 
     val connectivityManager = remember { context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager }
@@ -651,8 +663,15 @@ fun MediaDetailsScreen(
                                         },
                                         onTrailer = if (!detail.trailerUrl.isNullOrBlank()) { { showTrailerDialog = true } } else null,
                                         onPlaylist = { showAddToPlaylistSheet = true },
-                                        onPlayOnTv = { openPlayOnTv(detail, targetEpisodeForPlay, resumePlaybackForPlay) },
-                                        isTvConnected = tvConnState == com.euthopiar.data.tv.TvConnectionState.CONNECTED,
+                                        onPlayOnTv = {
+                                            openPlayOnTv(
+                                                detail,
+                                                targetEpisodeForPlay,
+                                                resumePlaybackForPlay,
+                                                !isTv
+                                            )
+                                        },
+                                        isTvConnected = isTvConnected,
                                         onShowMessage = { snackbarController.show(it) }
                                     )
 
@@ -693,6 +712,16 @@ fun MediaDetailsScreen(
                                         onNavigateToMedia = onNavigateToMedia?.let { nav -> { item -> safeNavigate { nav(item) } } },
                                         onAddToPlaylistEpisode = { selectedEpisodeForPlaylist = it },
                                         onAddToPlaylistMedia = { selectedRelatedMediaForPlaylist = it },
+                                        isTvConnected = isTvConnected,
+                                        connectedTvName = connectedTv?.name,
+                                        onPlayOnTvEpisode = { ep ->
+                                            openPlayOnTv(
+                                                detail,
+                                                ep,
+                                                episodePlaybackMap[ep.seasonNumber to ep.episodeNumber],
+                                                true
+                                            )
+                                        },
                                         selectedTabIndex = selectedTabIndex,
                                         onTabSelected = { selectedTabIndex = it },
                                         hazeState = detailsHazeState,
@@ -993,8 +1022,15 @@ fun MediaDetailsScreen(
                                             },
                                             onTrailer = if (!detail.trailerUrl.isNullOrBlank()) { { showTrailerDialog = true } } else null,
                                             onPlaylist = { showAddToPlaylistSheet = true },
-                                            onPlayOnTv = { openPlayOnTv(detail, targetEpisodeForPlay, resumePlaybackForPlay) },
-                                            isTvConnected = tvConnState == com.euthopiar.data.tv.TvConnectionState.CONNECTED,
+                                            onPlayOnTv = {
+                                                openPlayOnTv(
+                                                    detail,
+                                                    targetEpisodeForPlay,
+                                                    resumePlaybackForPlay,
+                                                    !isTv
+                                                )
+                                            },
+                                            isTvConnected = isTvConnected,
                                             hazeState = detailsHazeState,
                                             onShowMessage = { snackbarController.show(it) }
                                         )
@@ -1025,6 +1061,16 @@ fun MediaDetailsScreen(
                                             onNavigateToMedia = onNavigateToMedia?.let { nav -> { item -> safeNavigate { nav(item) } } },
                                             onAddToPlaylistEpisode = { selectedEpisodeForPlaylist = it },
                                             onAddToPlaylistMedia = { selectedRelatedMediaForPlaylist = it },
+                                            isTvConnected = isTvConnected,
+                                            connectedTvName = connectedTv?.name,
+                                            onPlayOnTvEpisode = { ep ->
+                                                openPlayOnTv(
+                                                    detail,
+                                                    ep,
+                                                    episodePlaybackMap[ep.seasonNumber to ep.episodeNumber],
+                                                    true
+                                                )
+                                            },
                                             selectedTabIndex = selectedTabIndex,
                                             onTabSelected = { selectedTabIndex = it },
                                             hazeState = detailsHazeState,
@@ -1112,6 +1158,11 @@ fun MediaDetailsScreen(
                                                     },
                                                     onToggleWatched = { viewModel.toggleEpisodeWatched(detail, episode) },
                                                     onAddToPlaylist = { selectedEpisodeForPlaylist = episode },
+                                                    isTvConnected = isTvConnected,
+                                                    connectedTvName = connectedTv?.name,
+                                                    onPlayOnTvEpisode = {
+                                                        openPlayOnTv(detail, episode, playback, true)
+                                                    },
                                                     onShowMessage = { snackbarController.show(it) }
                                                 )
                                                 Box(
@@ -1435,6 +1486,8 @@ fun MediaDetailsScreen(
         if (showTvCompanionSheet) {
             com.euthopiar.ui.tv.TvCompanionSheet(
                 pendingHandoff = pendingTvHandoff,
+                availableEpisodes = successDetail?.episodes.orEmpty(),
+                episodePlaybackMap = episodePlaybackMap,
                 onHandoffSent = { pendingTvHandoff = null },
                 onDismiss = { showTvCompanionSheet = false }
             )
@@ -2697,7 +2750,7 @@ private fun DetailsActionBlock(
                     if (onPlayOnTv != null) {
                         ActionButtonItem(
                             icon = if (isTvConnected) Icons.Outlined.CastConnected else Icons.Outlined.Tv,
-                            label = "TV",
+                            label = if (isTvConnected) "On TV" else "TV",
                             onClick = onPlayOnTv,
                             isActive = isTvConnected,
                             showDot = isTvConnected,
@@ -2761,7 +2814,7 @@ private fun DetailsActionBlock(
                     if (onPlayOnTv != null) {
                         ActionButtonItem(
                             icon = if (isTvConnected) Icons.Outlined.CastConnected else Icons.Outlined.Tv,
-                            label = "TV",
+                            label = if (isTvConnected) "On TV" else "TV",
                             onClick = onPlayOnTv,
                             isActive = isTvConnected,
                             showDot = isTvConnected,
@@ -3025,6 +3078,9 @@ private fun DetailsTabsContent(
     onNavigateToMedia: ((MediaItem) -> Unit)?,
     onAddToPlaylistEpisode: (EpisodeItem) -> Unit = {},
     onAddToPlaylistMedia: ((MediaItem) -> Unit)? = null,
+    isTvConnected: Boolean = false,
+    connectedTvName: String? = null,
+    onPlayOnTvEpisode: ((EpisodeItem) -> Unit)? = null,
     selectedTabIndex: Int,
     onTabSelected: (Int) -> Unit,
     hazeState: HazeState? = null,
@@ -3159,6 +3215,9 @@ private fun DetailsTabsContent(
                                             onDownloadClick = { onDownloadEpisode(episode) },
                                             onToggleWatched = { onToggleWatched(episode) },
                                             onAddToPlaylist = { onAddToPlaylistEpisode(episode) },
+                                            isTvConnected = isTvConnected,
+                                            connectedTvName = connectedTvName,
+                                            onPlayOnTvEpisode = onPlayOnTvEpisode?.let { handler -> { handler(episode) } },
                                             onShowMessage = { tabSnackbarController.show(it) }
                                         )
                                         Box(
@@ -3649,6 +3708,9 @@ private fun EpisodeRowItem(
     onDownloadClick: () -> Unit,
     onToggleWatched: () -> Unit,
     onAddToPlaylist: () -> Unit,
+    isTvConnected: Boolean = false,
+    connectedTvName: String? = null,
+    onPlayOnTvEpisode: (() -> Unit)? = null,
     onShowMessage: (String) -> Unit = {}
 ) {
     val context = LocalContext.current
@@ -3877,6 +3939,39 @@ private fun EpisodeRowItem(
 
                 Spacer(modifier = Modifier.width(actionsGap))
 
+                if (isTvConnected && onPlayOnTvEpisode != null) {
+                    Box(
+                        modifier = Modifier
+                            .size(width = 40.dp, height = 48.dp)
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                role = Role.Button,
+                                onClickLabel = "Play episode on ${connectedTvName ?: "Euthopiar TV"}",
+                                onClick = onPlayOnTvEpisode
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(32.dp)
+                                .mediaDetailsGlassSurface(
+                                    shape = RoundedCornerShape(11.dp),
+                                    hazeState = hazeState,
+                                    alphaFill = 0.12f
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.CastConnected,
+                                contentDescription = "Play on TV",
+                                tint = Color.White,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+                }
+
                 // Right side: glass download tile (32 by 32 dp, 11 dp radius, outline icon at 16 dp)
                 val handleEpDownloadClick: () -> Unit = {
                     val downloadRepo = DownloadRepository.getInstance(context)
@@ -4031,6 +4126,34 @@ private fun EpisodeRowItem(
                                 )
                                 .padding(vertical = Dimens.spacing4)
                         ) {
+                            if (onPlayOnTvEpisode != null) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .defaultMinSize(minHeight = Dimens.minTouchTarget)
+                                        .pressable(scaleDown = 0.98f, role = Role.Button) {
+                                            showOptions = false
+                                            onPlayOnTvEpisode()
+                                        }
+                                        .padding(horizontal = Dimens.spacing16),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(Dimens.spacing12)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.CastConnected,
+                                        contentDescription = null,
+                                        tint = Color.White,
+                                        modifier = Modifier.size(Dimens.iconM)
+                                    )
+                                    Text(
+                                        text = "Play on ${connectedTvName ?: "TV"}",
+                                        style = AppTypography.bodyMedium,
+                                        color = Color.White,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()

@@ -51,6 +51,7 @@ class EuthopiarApp : Application(), SingletonImageLoader.Factory {
         com.euthopiar.core.p2p.P2pStreamingEngine.initialize(this)
         com.euthopiar.core.p2p.P2pSettingsRepository.initialize(this)
         com.euthopiar.core.browser.HeadlessWebResolver.getInstance(this)
+        com.euthopiar.data.tv.TvCompanionManager.getInstance(this)
 
         val appScope = CoroutineScope(Dispatchers.IO)
 

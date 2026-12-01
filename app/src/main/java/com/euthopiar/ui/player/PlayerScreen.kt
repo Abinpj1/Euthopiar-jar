@@ -2,6 +2,8 @@ package com.euthopiar.ui.player
 
 import android.app.Activity
 import android.content.pm.ActivityInfo
+import android.graphics.drawable.ColorDrawable
+import android.os.Build
 import android.view.KeyEvent as AndroidKeyEvent
 import android.view.LayoutInflater
 import android.view.WindowManager
@@ -114,6 +116,7 @@ fun PlayerScreen(
     var unlockDismissJob by remember { mutableStateOf<Job?>(null) }
     var showCastPickerSheet by remember { mutableStateOf(false) }
     var showTvCompanionSheet by remember { mutableStateOf(false) }
+    var preselectedTvForSheet by remember { mutableStateOf<com.euthopiar.data.tv.TvDevice?>(null) }
     var showRemainingTime by remember { mutableStateOf(true) }
     val playerFocusRequester = remember { FocusRequester() }
 
@@ -264,17 +267,29 @@ fun PlayerScreen(
         }
     }
 
-    // Forced Immersive Landscape Setup & Teardown
+    // Forced Immersive Landscape Setup & Teardown (pure #000000 AMOLED canvas including cutout band)
     DisposableEffect(activity) {
         val window = activity?.window
         val originalOrientation = activity?.requestedOrientation ?: ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        val originalWindowBg = window?.decorView?.background
+        val originalCutoutMode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && window != null) {
+            window.attributes.layoutInDisplayCutoutMode
+        } else {
+            0
+        }
 
         // Lock landscape & Keep screen on
         activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
-        // Hide status & navigation bars (immersive sticky)
+        // Hide status & navigation bars (immersive sticky) + extend pure black into display cutout
         if (window != null) {
+            window.setBackgroundDrawable(ColorDrawable(android.graphics.Color.BLACK))
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                val lp = window.attributes
+                lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                window.attributes = lp
+            }
             WindowCompat.setDecorFitsSystemWindows(window, false)
             val controller = WindowCompat.getInsetsController(window, window.decorView)
             controller.hide(WindowInsetsCompat.Type.systemBars())
@@ -282,13 +297,19 @@ fun PlayerScreen(
         }
 
         onDispose {
-            // Restore original orientation
+            // Restore original orientation and window attributes
             activity?.requestedOrientation = originalOrientation
             window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             if (window != null) {
                 val lp = window.attributes
                 lp.screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    lp.layoutInDisplayCutoutMode = originalCutoutMode
+                }
                 window.attributes = lp
+                if (originalWindowBg != null) {
+                    window.setBackgroundDrawable(originalWindowBg)
+                }
                 WindowCompat.setDecorFitsSystemWindows(window, true)
                 val controller = WindowCompat.getInsetsController(window, window.decorView)
                 controller.show(WindowInsetsCompat.Type.systemBars())
@@ -328,7 +349,7 @@ fun PlayerScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Background)
+            .background(Color.Black)
             .focusRequester(playerFocusRequester)
             .focusable()
             .onKeyEvent { event ->
@@ -484,7 +505,7 @@ fun PlayerScreen(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Background.copy(alpha = 0.50f))
+                    .background(Color.Black.copy(alpha = 0.50f))
             )
         }
 
@@ -538,7 +559,7 @@ fun PlayerScreen(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Background.copy(alpha = 0.25f))
+                    .background(Color.Black.copy(alpha = 0.25f))
             )
         }
         }
@@ -715,35 +736,13 @@ fun PlayerScreen(
                 modifier = Modifier.align(Alignment.TopCenter)
             )
 
-            // HUD Hide Quality Indicator Trigger
-            var hudHideQualityToast by remember { mutableStateOf<String?>(null) }
-            var previousShowHud by remember { mutableStateOf(showHud) }
-
-            LaunchedEffect(showHud, uiState.isPlaying, uiState.mediaFormatInfo, uiState.selectedQuality, uiState.selectedServer) {
-                val justHidden = previousShowHud && !showHud
-                previousShowHud = showHud
-
-                if (justHidden && !uiState.isScreenLocked && !uiState.isFastForwarding2x) {
-                    val resolutionText = resolvePlaybackResolutionLabel(
-                        mediaFormatInfo = uiState.mediaFormatInfo,
-                        selectedQuality = uiState.selectedQuality,
-                        selectedServer = uiState.selectedServer
-                    )
-                    if (resolutionText.isNotBlank()) {
-                        hudHideQualityToast = resolutionText
-                    }
-                } else if (showHud) {
-                    hudHideQualityToast = null
-                }
-            }
-
-            // Active HUD Toast: Yield TopCenter to FailoverPill when active; Aspect ratio pinch takes next priority
+            // Active HUD Toast: Yield TopCenter to FailoverPill when active; Aspect ratio pinch takes next priority.
+            // Quality toast only appears on explicit manual quality change or adaptive step-down.
             val activeHudToast = when {
                 uiState.isFastForwarding2x -> null
                 uiState.failoverNotice != null -> null
                 !uiState.pinchAspectToast.isNullOrBlank() -> uiState.pinchAspectToast
                 !uiState.qualityIndicatorToast.isNullOrBlank() -> uiState.qualityIndicatorToast
-                !hudHideQualityToast.isNullOrBlank() -> hudHideQualityToast
                 else -> null
             }
 
@@ -865,7 +864,6 @@ fun PlayerScreen(
                 label = activeHudToast,
                 controlsVisible = showHud,
                 onDismissed = {
-                    hudHideQualityToast = null
                     viewModel.dismissQualityIndicator()
                     viewModel.dismissAspectToast()
                 },
@@ -1127,7 +1125,8 @@ fun PlayerScreen(
                         mediaTitle = uiState.mediaTitle,
                         handoffContext = currentHandoffContext,
                         onPlaybackHandedOffToTv = { viewModel.pause() },
-                        onOpenTvRemote = {
+                        onOpenTvRemote = { tv ->
+                            preselectedTvForSheet = tv
                             showCastPickerSheet = false
                             showTvCompanionSheet = true
                         },
@@ -1138,8 +1137,12 @@ fun PlayerScreen(
                 if (showTvCompanionSheet) {
                     com.euthopiar.ui.tv.TvCompanionSheet(
                         pendingHandoff = currentHandoffContext,
+                        preselectedTv = preselectedTvForSheet,
                         onHandoffSent = { viewModel.pause() },
-                        onDismiss = { showTvCompanionSheet = false }
+                        onDismiss = {
+                            preselectedTvForSheet = null
+                            showTvCompanionSheet = false
+                        }
                     )
                 }
             }
