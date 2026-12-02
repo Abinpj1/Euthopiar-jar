@@ -517,11 +517,14 @@ fun PlayerScreen(
             (uiState.mediaType == MediaType.ANIME && (uiState.seasonNumber != null || uiState.availableEpisodes.isNotEmpty()))
 
         val showHud = uiState.controlsVisible && !uiState.isScreenLocked
-        Column(modifier = Modifier.fillMaxSize()) {
+        val portraitTopInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+        val portraitFrameHeight = screenConfiguration.screenWidthDp.dp * 9f / 16f
+        Box(modifier = Modifier.fillMaxSize()) {
         // Video frame: full screen in landscape, 16:9 below the status bar in portrait
         Box(
             modifier = if (isPortraitLayout) {
                 Modifier
+                    .align(Alignment.TopStart)
                     .fillMaxWidth()
                     .statusBarsPadding()
                     .consumeWindowInsets(WindowInsets.navigationBars)
@@ -1112,15 +1115,15 @@ fun PlayerScreen(
                     ).joinToString(" - ")
                     try {
                         val send = Intent(Intent.ACTION_SEND).apply {
-                            type = "text/plain"
+                            this.type = "text/plain"
                             putExtra(Intent.EXTRA_TEXT, shareText)
                         }
                         context.startActivity(Intent.createChooser(send, null))
                     } catch (_: Exception) {}
                 },
                 modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
+                    .fillMaxSize()
+                    .padding(top = portraitTopInset + portraitFrameHeight)
             )
         }
         }
