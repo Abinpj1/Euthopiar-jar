@@ -42,6 +42,9 @@ import com.euthopiar.ui.icons.LucideIcons
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import android.content.Intent
+import android.content.res.Configuration
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -111,6 +114,9 @@ fun PlayerScreen(
     val isInPip by PipController.isInPipMode.collectAsState()
     val isPipSupported by PipController.isPipSupported.collectAsState()
     val coroutineScope = rememberCoroutineScope()
+    val screenConfiguration = androidx.compose.ui.platform.LocalConfiguration.current
+    // Portrait layout = 16:9 video frame on top + info/episodes panel below. Follows the real orientation.
+    val isPortraitLayout = screenConfiguration.orientation == Configuration.ORIENTATION_PORTRAIT && !isInPip
 
     var showUnlockButton by remember { mutableStateOf(false) }
     var unlockDismissJob by remember { mutableStateOf<Job?>(null) }
@@ -148,7 +154,7 @@ fun PlayerScreen(
     val displayMetrics = androidx.compose.ui.platform.LocalContext.current.resources.displayMetrics
     val screenW = displayMetrics.widthPixels.toFloat()
     val screenH = displayMetrics.heightPixels.toFloat()
-    val screenAspect = if (screenH > 0f) maxOf(screenW, screenH) / minOf(screenW, screenH) else (16f / 9f)
+    val screenAspect = if (isPortraitLayout) (16f / 9f) else if (screenH > 0f) maxOf(screenW, screenH) / minOf(screenW, screenH) else (16f / 9f)
     val videoAspect = if (videoWidth > 0 && videoHeight > 0) videoWidth.toFloat() / videoHeight.toFloat() else (16f / 9f)
     val fillScale = if (videoAspect > 0f && screenAspect > 0f) {
         maxOf(screenAspect / videoAspect, videoAspect / screenAspect).coerceIn(1.08f, 2.2f)
@@ -187,6 +193,8 @@ fun PlayerScreen(
     }
     val playPauseFocusRequester = remember { FocusRequester() }
     val windowDimensions = com.euthopiar.ui.theme.rememberWindowDimensions()
+    // Portrait is the default. Landscape only when the user taps the fullscreen button (TV stays landscape).
+    var wantLandscape by rememberSaveable { mutableStateOf(windowDimensions.isTV) }
 
     fun triggerShowUnlockButton() {
         showUnlockButton = true
@@ -204,6 +212,9 @@ fun PlayerScreen(
             uiState.isEpisodeSelectorOpen -> viewModel.setEpisodeSelectorOpen(false)
             uiState.activeSidePanel != PlayerSidePanelType.NONE -> viewModel.closeSidePanel()
             uiState.isScreenLocked -> triggerShowUnlockButton()
+            wantLandscape && !windowDimensions.isTV -> {
+                wantLandscape = false
+            }
             else -> onBack()
         }
     }
@@ -278,8 +289,7 @@ fun PlayerScreen(
             0
         }
 
-        // Lock landscape & Keep screen on
-        activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        // Keep screen on (orientation is driven by wantLandscape below)
         window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
         // Hide status & navigation bars (immersive sticky) + extend pure black into display cutout
@@ -292,7 +302,6 @@ fun PlayerScreen(
             }
             WindowCompat.setDecorFitsSystemWindows(window, false)
             val controller = WindowCompat.getInsetsController(window, window.decorView)
-            controller.hide(WindowInsetsCompat.Type.systemBars())
             controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         }
 
@@ -314,6 +323,28 @@ fun PlayerScreen(
                 val controller = WindowCompat.getInsetsController(window, window.decorView)
                 controller.show(WindowInsetsCompat.Type.systemBars())
             }
+        }
+    }
+
+    // Orientation: portrait by default, landscape only after the user taps the fullscreen button
+    LaunchedEffect(wantLandscape) {
+        activity?.requestedOrientation = if (wantLandscape) {
+            ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        } else {
+            ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        }
+    }
+
+    // System bars: visible in portrait, immersive in landscape / PiP
+    LaunchedEffect(isPortraitLayout, isInPip) {
+        val w = activity?.window ?: return@LaunchedEffect
+        val insetsController = WindowCompat.getInsetsController(w, w.decorView)
+        if (isPortraitLayout) {
+            insetsController.show(WindowInsetsCompat.Type.systemBars())
+            insetsController.isAppearanceLightStatusBars = false
+            insetsController.isAppearanceLightNavigationBars = false
+        } else {
+            insetsController.hide(WindowInsetsCompat.Type.systemBars())
         }
     }
 
@@ -485,6 +516,20 @@ fun PlayerScreen(
         val isMultiEpisode = uiState.mediaType == MediaType.TV_SERIES ||
             (uiState.mediaType == MediaType.ANIME && (uiState.seasonNumber != null || uiState.availableEpisodes.isNotEmpty()))
 
+        val showHud = uiState.controlsVisible && !uiState.isScreenLocked
+        Column(modifier = Modifier.fillMaxSize()) {
+        // Video frame: full screen in landscape, 16:9 below the status bar in portrait
+        Box(
+            modifier = if (isPortraitLayout) {
+                Modifier
+                    .fillMaxWidth()
+                    .statusBarsPadding()
+                    .consumeWindowInsets(WindowInsets.navigationBars)
+                    .aspectRatio(16f / 9f)
+            } else {
+                Modifier.fillMaxSize()
+            }
+        ) {
         // Video backdrop + TextureView source captured by LocalPlayerHazeState for live video glass HUD & panels
         Box(
             modifier = Modifier
@@ -692,7 +737,6 @@ fun PlayerScreen(
             }
 
             // Layer 5: Top & Bottom Soft Gradients
-            val showHud = uiState.controlsVisible && !uiState.isScreenLocked
             PlayerTopGradient(
                 visible = showHud,
                 modifier = Modifier.align(Alignment.TopCenter)
@@ -703,6 +747,28 @@ fun PlayerScreen(
             )
 
             // Layer 6: Top Bar
+            if (isPortraitLayout) {
+            PlayerPortraitTopBar(
+                visible = showHud,
+                speedLabel = "${uiState.playbackSpeed}x",
+                qualityLabel = if (uiState.selectedQuality.isAuto) "Auto" else uiState.selectedQuality.label,
+                isPipSupported = isPipSupported,
+                onBack = { handleBackNavigation() },
+                onSpeed = { viewModel.openSidePanel(PlayerSidePanelType.SPEED) },
+                onQuality = { viewModel.openSidePanel(PlayerSidePanelType.VIDEO_QUALITY) },
+                onEnterPip = {
+                    val mainAct = activity as? MainActivity
+                    if (mainAct != null) {
+                        mainAct.enterPipMode()
+                    } else {
+                        PipController.requestPip()
+                    }
+                },
+                onCast = { showCastPickerSheet = true },
+                onOverflow = { viewModel.openSidePanel(PlayerSidePanelType.SETTINGS) },
+                modifier = Modifier.align(Alignment.TopCenter)
+            )
+            } else {
             PlayerTopBar(
                 visible = showHud,
                 isScrubbing = uiState.isScrubbing,
@@ -735,6 +801,7 @@ fun PlayerScreen(
                 },
                 modifier = Modifier.align(Alignment.TopCenter)
             )
+            }
 
             // Active HUD Toast: Yield TopCenter to FailoverPill when active; Aspect ratio pinch takes next priority.
             // Quality toast only appears on explicit manual quality change or adaptive step-down.
@@ -785,6 +852,22 @@ fun PlayerScreen(
             }
 
             // Layer 8: Bottom Controls
+            if (isPortraitLayout) {
+            PlayerPortraitBottomBar(
+                visible = showHud,
+                isLiveStream = uiState.isLiveStream,
+                currentPositionMs = uiState.currentPositionMs,
+                durationMs = uiState.durationMs,
+                bufferedPositionMs = uiState.bufferedPositionMs,
+                isScrubbing = uiState.isScrubbing,
+                scrubPositionMs = uiState.scrubPositionMs,
+                onScrubStart = { pos -> viewModel.onScrubStart(pos) },
+                onScrubProgress = { pos -> viewModel.onScrubProgress(pos) },
+                onScrubEnd = { pos -> viewModel.onScrubEnd(pos) },
+                onGoLandscape = { wantLandscape = true },
+                modifier = Modifier.align(Alignment.BottomCenter)
+            )
+            } else {
             PlayerBottomControls(
                 visible = showHud,
                 isScrubbing = uiState.isScrubbing,
@@ -845,6 +928,7 @@ fun PlayerScreen(
                 subtitlesActive = uiState.selectedSubtitle.id != "off" && !uiState.selectedSubtitle.label.equals("Off", ignoreCase = true),
                 modifier = Modifier.align(Alignment.BottomCenter)
             )
+            }
 
             // Layer 9.5: Unlock Button
             PlayerUnlockCircle(
@@ -859,6 +943,18 @@ fun PlayerScreen(
                     .padding(start = 24.dp)
             )
 
+            // Landscape -> portrait button (not on TV)
+            if (!isPortraitLayout && !windowDimensions.isTV) {
+                PlayerLandscapeExitButton(
+                    visible = showHud,
+                    onClick = { wantLandscape = false },
+                    modifier = Modifier
+                        .align(Alignment.CenterEnd)
+                        .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.End))
+                        .padding(end = 24.dp)
+                )
+            }
+
             // Layer 10: Top HUD Indicator (Aspect Ratio & Quality Badge)
             PinchAspectBadge(
                 label = activeHudToast,
@@ -870,6 +966,165 @@ fun PlayerScreen(
                 modifier = Modifier.align(Alignment.TopCenter)
             )
 
+            val controlsVisible = uiState.controlsVisible
+            val reduceMotion = LocalReduceMotion.current
+            val density = LocalDensity.current
+            val targetLiftPx = with(density) { (if (controlsVisible) -144.dp else 0.dp).toPx() }
+            val overlayLiftPx by animateFloatAsState(
+                targetValue = targetLiftPx,
+                animationSpec = if (reduceMotion) snap() else spring(dampingRatio = 0.80f, stiffness = 400f),
+                label = "overlayLiftPx"
+            )
+
+            // Layer 11.5: Up Next Episode Countdown Card
+            UpNextCountdownCard(
+                visible = uiState.showUpNextCard && !uiState.isLiveStream,
+                nextEpisode = uiState.upNextEpisode,
+                countdownSeconds = uiState.upNextCountdownSeconds,
+                onPlayNow = { viewModel.playUpNextNow() },
+                onDismiss = { viewModel.dismissUpNextCard() },
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .navigationBarsPadding()
+                    .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
+                    .padding(end = Dimens.spacing20, bottom = Dimens.spacing32)
+                    .graphicsLayer { translationY = overlayLiftPx }
+                    .zIndex(18f)
+            )
+
+            // Layer 12: Transient Frosted Glass Resume Notice Snackbar
+            ResumeNoticeSnackbar(
+                resumeNotice = uiState.resumeNotice,
+                onStartOver = {
+                    viewModel.seekTo(0L)
+                    viewModel.dismissResumeNotice()
+                },
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .navigationBarsPadding()
+                    .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
+                    .padding(start = Dimens.spacing24, bottom = Dimens.spacing32)
+                    .graphicsLayer { translationY = overlayLiftPx }
+            )
+
+            // Layer 12.5: In-Player Automatic Failover Notification Pill
+            FailoverPill(
+                notice = if (!uiState.isFastForwarding2x) uiState.failoverNotice else null,
+                controlsVisible = showHud,
+                onDismiss = { viewModel.dismissFailoverNotice() },
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .zIndex(19f)
+            )
+
+            // Layer 13: Toast Message
+            AnimatedVisibility(
+                visible = uiState.toastMessage != null,
+                enter = if (reduceMotion) {
+                    fadeIn(tween(PlayerTokens.ReduceMotionFadeInMs))
+                } else {
+                    fadeIn(tween(PlayerTokens.HudEnterMs, easing = PlayerTokens.EaseOut)) +
+                        slideInVertically(tween(PlayerTokens.HudEnterMs, easing = PlayerTokens.EaseOut)) { -it / 2 }
+                },
+                exit = fadeOut(tween(if (reduceMotion) PlayerTokens.ReduceMotionFadeOutMs else PlayerTokens.HudExitMs)),
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .statusBarsPadding()
+                    .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
+                    .padding(top = Dimens.spacing72, start = Dimens.spacing16, end = Dimens.spacing16)
+            ) {
+                uiState.toastMessage?.let { msg ->
+                    Box(
+                        modifier = Modifier
+                            .widthIn(max = 360.dp)
+                            .videoOverlayGlass(shape = PlayerTokens.RadiusPill)
+                            .padding(horizontal = Dimens.spacing16, vertical = Dimens.spacing8)
+                    ) {
+                        Text(
+                            text = msg,
+                            style = AppTypography.bodyMedium.copy(fontFeatureSettings = "tnum"),
+                            color = TextPrimary,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+
+            // Layer 13.5: Skip Intro / Skip Outro Floating Overlay (with 6s perimeter countdown)
+            val isOutro = uiState.showSkipOutro
+            val isIntroOrOutroVisible = (uiState.showSkipIntro || uiState.showSkipOutro) && !uiState.isScreenLocked && !uiState.isLiveStream
+            val skipAlignment = if (isOutro && uiState.showUpNextCard) Alignment.BottomStart else Alignment.BottomEnd
+            val extraStackShiftPx = with(density) {
+                (if (skipAlignment == Alignment.BottomEnd && uiState.showUpNextCard) -80.dp else 0.dp).toPx()
+            }
+
+            SkipIntroOverlay(
+                visible = isIntroOrOutroVisible,
+                isOutro = isOutro,
+                skipLabel = if (isOutro) "Skip Outro" else uiState.skipIntroLabel,
+                onSkip = {
+                    if (isOutro) viewModel.skipOutro() else viewModel.skipIntro()
+                },
+                onDismiss = { viewModel.dismissSkipIntro() },
+                modifier = Modifier
+                    .align(skipAlignment)
+                    .navigationBarsPadding()
+                    .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
+                    .padding(
+                        start = if (skipAlignment == Alignment.BottomStart) Dimens.spacing24 else 0.dp,
+                        end = if (skipAlignment == Alignment.BottomEnd) Dimens.spacing24 else 0.dp,
+                        bottom = Dimens.spacing32
+                    )
+                    .graphicsLayer { translationY = overlayLiftPx + extraStackShiftPx }
+                    .zIndex(18f)
+            )
+
+        }
+        }
+        if (isPortraitLayout) {
+            val currentEpisodeItem = uiState.availableEpisodes.firstOrNull {
+                it.seasonNumber == uiState.seasonNumber && it.episodeNumber == uiState.episodeNumber
+            }
+            PlayerPortraitInfoPanel(
+                title = uiState.mediaTitle,
+                episodeTitle = uiState.episodeTitle,
+                seasonNumber = uiState.seasonNumber,
+                episodeNumber = uiState.episodeNumber,
+                isMultiEpisode = isMultiEpisode,
+                genres = uiState.genres,
+                rating = uiState.rating,
+                contentRating = uiState.contentRating,
+                description = currentEpisodeItem?.description,
+                episodes = uiState.availableEpisodes,
+                seasons = uiState.availableSeasons,
+                selectedSeason = uiState.selectedSeasonForSelector,
+                isEpisodesLoading = uiState.isEpisodesLoading,
+                onSelectSeason = { season -> viewModel.selectSeasonInSelector(season) },
+                onSelectEpisode = { ep -> viewModel.selectEpisode(ep) },
+                onCast = { showCastPickerSheet = true },
+                onAudioSubtitles = { viewModel.openSidePanel(PlayerSidePanelType.AUDIO_SUBTITLES) },
+                onSources = { viewModel.openSidePanel(PlayerSidePanelType.SOURCES) },
+                onShare = {
+                    val shareText = listOfNotNull(
+                        uiState.mediaTitle.takeIf { it.isNotBlank() },
+                        uiState.episodeTitle?.takeIf { it.isNotBlank() }
+                    ).joinToString(" - ")
+                    try {
+                        val send = Intent(Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(Intent.EXTRA_TEXT, shareText)
+                        }
+                        context.startActivity(Intent.createChooser(send, null))
+                    } catch (_: Exception) {}
+                },
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+            )
+        }
+        }
+        if (!isInPip) {
             // Layer 10.5: Series Episode Selector Dropdown Panel
             if (isMultiEpisode) {
                 EpisodeSelectorPanel(
@@ -956,57 +1211,6 @@ fun PlayerScreen(
                 modifier = Modifier.zIndex(20f)
             )
 
-            val controlsVisible = uiState.controlsVisible
-            val reduceMotion = LocalReduceMotion.current
-            val density = LocalDensity.current
-            val targetLiftPx = with(density) { (if (controlsVisible) -144.dp else 0.dp).toPx() }
-            val overlayLiftPx by animateFloatAsState(
-                targetValue = targetLiftPx,
-                animationSpec = if (reduceMotion) snap() else spring(dampingRatio = 0.80f, stiffness = 400f),
-                label = "overlayLiftPx"
-            )
-
-            // Layer 11.5: Up Next Episode Countdown Card
-            UpNextCountdownCard(
-                visible = uiState.showUpNextCard && !uiState.isLiveStream,
-                nextEpisode = uiState.upNextEpisode,
-                countdownSeconds = uiState.upNextCountdownSeconds,
-                onPlayNow = { viewModel.playUpNextNow() },
-                onDismiss = { viewModel.dismissUpNextCard() },
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .navigationBarsPadding()
-                    .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
-                    .padding(end = Dimens.spacing20, bottom = Dimens.spacing32)
-                    .graphicsLayer { translationY = overlayLiftPx }
-                    .zIndex(18f)
-            )
-
-            // Layer 12: Transient Frosted Glass Resume Notice Snackbar
-            ResumeNoticeSnackbar(
-                resumeNotice = uiState.resumeNotice,
-                onStartOver = {
-                    viewModel.seekTo(0L)
-                    viewModel.dismissResumeNotice()
-                },
-                modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .navigationBarsPadding()
-                    .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
-                    .padding(start = Dimens.spacing24, bottom = Dimens.spacing32)
-                    .graphicsLayer { translationY = overlayLiftPx }
-            )
-
-            // Layer 12.5: In-Player Automatic Failover Notification Pill
-            FailoverPill(
-                notice = if (!uiState.isFastForwarding2x) uiState.failoverNotice else null,
-                controlsVisible = showHud,
-                onDismiss = { viewModel.dismissFailoverNotice() },
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .zIndex(19f)
-            )
-
             // Layer 12.6: Pre-Play Quality Conflict Alert Dialog
             uiState.qualityConflictNotice?.let { conflict ->
                 val reqMbps = (conflict.requiredBitrateBps / 1_000_000L).coerceAtLeast(1)
@@ -1022,69 +1226,6 @@ fun PlayerScreen(
                     onDismiss = { viewModel.continueAnywayWithConflictQuality() }
                 )
             }
-
-            // Layer 13: Toast Message
-            AnimatedVisibility(
-                visible = uiState.toastMessage != null,
-                enter = if (reduceMotion) {
-                    fadeIn(tween(PlayerTokens.ReduceMotionFadeInMs))
-                } else {
-                    fadeIn(tween(PlayerTokens.HudEnterMs, easing = PlayerTokens.EaseOut)) +
-                        slideInVertically(tween(PlayerTokens.HudEnterMs, easing = PlayerTokens.EaseOut)) { -it / 2 }
-                },
-                exit = fadeOut(tween(if (reduceMotion) PlayerTokens.ReduceMotionFadeOutMs else PlayerTokens.HudExitMs)),
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .statusBarsPadding()
-                    .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
-                    .padding(top = Dimens.spacing72, start = Dimens.spacing16, end = Dimens.spacing16)
-            ) {
-                uiState.toastMessage?.let { msg ->
-                    Box(
-                        modifier = Modifier
-                            .widthIn(max = 360.dp)
-                            .videoOverlayGlass(shape = PlayerTokens.RadiusPill)
-                            .padding(horizontal = Dimens.spacing16, vertical = Dimens.spacing8)
-                    ) {
-                        Text(
-                            text = msg,
-                            style = AppTypography.bodyMedium.copy(fontFeatureSettings = "tnum"),
-                            color = TextPrimary,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-            }
-
-            // Layer 13.5: Skip Intro / Skip Outro Floating Overlay (with 6s perimeter countdown)
-            val isOutro = uiState.showSkipOutro
-            val isIntroOrOutroVisible = (uiState.showSkipIntro || uiState.showSkipOutro) && !uiState.isScreenLocked && !uiState.isLiveStream
-            val skipAlignment = if (isOutro && uiState.showUpNextCard) Alignment.BottomStart else Alignment.BottomEnd
-            val extraStackShiftPx = with(density) {
-                (if (skipAlignment == Alignment.BottomEnd && uiState.showUpNextCard) -80.dp else 0.dp).toPx()
-            }
-
-            SkipIntroOverlay(
-                visible = isIntroOrOutroVisible,
-                isOutro = isOutro,
-                skipLabel = if (isOutro) "Skip Outro" else uiState.skipIntroLabel,
-                onSkip = {
-                    if (isOutro) viewModel.skipOutro() else viewModel.skipIntro()
-                },
-                onDismiss = { viewModel.dismissSkipIntro() },
-                modifier = Modifier
-                    .align(skipAlignment)
-                    .navigationBarsPadding()
-                    .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
-                    .padding(
-                        start = if (skipAlignment == Alignment.BottomStart) Dimens.spacing24 else 0.dp,
-                        end = if (skipAlignment == Alignment.BottomEnd) Dimens.spacing24 else 0.dp,
-                        bottom = Dimens.spacing32
-                    )
-                    .graphicsLayer { translationY = overlayLiftPx + extraStackShiftPx }
-                    .zIndex(18f)
-            )
 
             // Layer 14: Cast & External Playback Picker Sheet & Euthopiar TV Companion
             if (showCastPickerSheet || showTvCompanionSheet) {
