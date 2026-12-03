@@ -249,51 +249,35 @@ fun PlayerLandscapeExitButton(
 }
 
 @Composable
-private fun InfoChip(text: String) {
-    Box(
-        modifier = Modifier
-            .clip(CircleShape)
-            .border(1.dp, Color.White.copy(alpha = 0.18f), CircleShape)
-            .background(Color.White.copy(alpha = 0.06f))
-            .padding(horizontal = 16.dp, vertical = 9.dp)
-    ) {
-        Text(
-            text = text,
-            style = TextStyle(
-                fontFamily = AppFontFamily,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = Color.White
-            ),
-            maxLines = 1
-        )
-    }
-}
-
-@Composable
-private fun ActionPill(label: String, icon: ImageVector, onClick: () -> Unit) {
-    Row(
-        modifier = Modifier
-            .height(38.dp)
-            .clip(CircleShape)
-            .border(1.dp, Color.White.copy(alpha = 0.18f), CircleShape)
+private fun ActionTile(
+    label: String,
+    icon: ImageVector,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier
+            .height(64.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(16.dp))
             .background(Color.White.copy(alpha = 0.06f))
             .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp)
+            .padding(horizontal = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
     ) {
         Icon(
             imageVector = icon,
             contentDescription = null,
             tint = Color.White,
-            modifier = Modifier.size(17.dp)
+            modifier = Modifier.size(22.dp)
         )
+        Spacer(modifier = Modifier.height(4.dp))
         Text(
             text = label,
             style = TextStyle(
                 fontFamily = AppFontFamily,
-                fontSize = 13.sp,
+                fontSize = 12.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = Color.White
             ),
@@ -509,20 +493,27 @@ fun PlayerPortraitInfoPanel(
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
-                Spacer(modifier = Modifier.height(12.dp))
-                Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    if (isMultiEpisode && seasonNumber != null) {
-                        InfoChip("Season $seasonNumber")
-                    }
-                    if (isMultiEpisode && episodeNumber != null) {
-                        InfoChip("Episode $episodeNumber")
-                    }
-                    if (!contentRating.isNullOrBlank()) InfoChip(contentRating)
-                    if (!rating.isNullOrBlank()) InfoChip("★ $rating")
-                    genres.filter { it.isNotBlank() }.take(3).forEach { InfoChip(it) }
+                Spacer(modifier = Modifier.height(10.dp))
+                val metaParts = buildList {
+                    if (isMultiEpisode && seasonNumber != null) add("Season $seasonNumber")
+                    if (isMultiEpisode && episodeNumber != null) add("Episode $episodeNumber")
+                    if (!contentRating.isNullOrBlank()) add(contentRating)
+                    if (!rating.isNullOrBlank()) add("\u2605 $rating")
+                    genres.filter { it.isNotBlank() }.take(2).forEach { add(it) }
+                }
+                if (metaParts.isNotEmpty()) {
+                    Text(
+                        text = metaParts.joinToString("  \u2022  "),
+                        style = TextStyle(
+                            fontFamily = AppFontFamily,
+                            fontSize = 14.sp,
+                            lineHeight = 20.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = EuthopiarColors.TextWhite72
+                        ),
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
                 if (!episodeTitle.isNullOrBlank()) {
                     Spacer(modifier = Modifier.height(14.dp))
@@ -561,14 +552,13 @@ fun PlayerPortraitInfoPanel(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
                     .padding(horizontal = 16.dp, vertical = 18.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                ActionPill(label = "Cast", icon = Icons.Filled.Cast, onClick = onCast)
-                ActionPill(label = "Audio & Subs", icon = Icons.Filled.ClosedCaption, onClick = onAudioSubtitles)
-                ActionPill(label = "Sources", icon = Icons.Filled.Storage, onClick = onSources)
-                ActionPill(label = "Share", icon = Icons.Filled.Share, onClick = onShare)
+                ActionTile("Cast", Icons.Filled.Cast, onCast, Modifier.weight(1f))
+                ActionTile("Audio/Subs", Icons.Filled.ClosedCaption, onAudioSubtitles, Modifier.weight(1f))
+                ActionTile("Sources", Icons.Filled.Storage, onSources, Modifier.weight(1f))
+                ActionTile("Share", Icons.Filled.Share, onShare, Modifier.weight(1f))
             }
         }
 
