@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -56,6 +57,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
+import com.euthopiar.core.model.CastMember
 import com.euthopiar.core.model.EpisodeItem
 import com.euthopiar.ui.theme.AppFontFamily
 import com.euthopiar.ui.theme.EuthopiarColors
@@ -272,31 +274,96 @@ private fun InfoChip(text: String) {
 private fun ActionPill(label: String, icon: ImageVector, onClick: () -> Unit) {
     Row(
         modifier = Modifier
-            .height(48.dp)
+            .height(38.dp)
             .clip(CircleShape)
             .border(1.dp, Color.White.copy(alpha = 0.18f), CircleShape)
             .background(Color.White.copy(alpha = 0.06f))
             .clickable(onClick = onClick)
-            .padding(horizontal = 18.dp),
+            .padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         Icon(
             imageVector = icon,
             contentDescription = null,
             tint = Color.White,
-            modifier = Modifier.size(20.dp)
+            modifier = Modifier.size(17.dp)
         )
         Text(
             text = label,
             style = TextStyle(
                 fontFamily = AppFontFamily,
-                fontSize = 15.sp,
+                fontSize = 13.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = Color.White
             ),
             maxLines = 1
         )
+    }
+}
+
+@Composable
+private fun CastCard(member: CastMember) {
+    Column(
+        modifier = Modifier.width(88.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Box(
+            modifier = Modifier
+                .size(76.dp)
+                .clip(CircleShape)
+                .background(Color.White.copy(alpha = 0.10f)),
+            contentAlignment = Alignment.Center
+        ) {
+            val photo = member.profileUrl
+            if (!photo.isNullOrBlank()) {
+                AsyncImage(
+                    model = photo,
+                    contentDescription = member.name,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.matchParentSize()
+                )
+            } else {
+                Text(
+                    text = member.name.take(1).uppercase(),
+                    style = TextStyle(
+                        fontFamily = AppFontFamily,
+                        fontSize = 26.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White
+                    )
+                )
+            }
+        }
+        Spacer(modifier = Modifier.height(8.dp))
+        Text(
+            text = member.name,
+            style = TextStyle(
+                fontFamily = AppFontFamily,
+                fontSize = 13.sp,
+                lineHeight = 16.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = Color.White,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center
+            ),
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis
+        )
+        val character = member.character
+        if (!character.isNullOrBlank()) {
+            Text(
+                text = character,
+                style = TextStyle(
+                    fontFamily = AppFontFamily,
+                    fontSize = 12.sp,
+                    lineHeight = 15.sp,
+                    color = EuthopiarColors.TextWhite72,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                ),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
     }
 }
 
@@ -403,6 +470,8 @@ fun PlayerPortraitInfoPanel(
     rating: String?,
     contentRating: String?,
     description: String?,
+    cast: List<CastMember>,
+    directors: List<String>,
     episodes: List<EpisodeItem>,
     seasons: List<Int>,
     selectedSeason: Int,
@@ -494,7 +563,7 @@ fun PlayerPortraitInfoPanel(
                     .fillMaxWidth()
                     .horizontalScroll(rememberScrollState())
                     .padding(horizontal = 16.dp, vertical = 18.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 ActionPill(label = "Cast", icon = Icons.Filled.Cast, onClick = onCast)
                 ActionPill(label = "Audio & Subs", icon = Icons.Filled.ClosedCaption, onClick = onAudioSubtitles)
@@ -591,6 +660,56 @@ fun PlayerPortraitInfoPanel(
                     isCurrent = ep.seasonNumber == seasonNumber && ep.episodeNumber == episodeNumber,
                     onClick = { onSelectEpisode(ep) }
                 )
+            }
+        }
+
+        if (cast.isNotEmpty()) {
+            item {
+                Text(
+                    text = "Cast",
+                    style = TextStyle(
+                        fontFamily = AppFontFamily,
+                        fontSize = 24.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White
+                    ),
+                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 12.dp)
+                )
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    items(cast.take(20), key = { "${it.id}-${it.name}-${it.character}" }) { member ->
+                        CastCard(member)
+                    }
+                }
+            }
+        }
+
+        val directorNames = directors.filter { it.isNotBlank() }
+        if (directorNames.isNotEmpty()) {
+            item {
+                Column(modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 22.dp)) {
+                    Text(
+                        text = if (directorNames.size > 1) "Directors" else "Director",
+                        style = TextStyle(
+                            fontFamily = AppFontFamily,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = EuthopiarColors.TextWhite72
+                        )
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = directorNames.joinToString(", "),
+                        style = TextStyle(
+                            fontFamily = AppFontFamily,
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color.White
+                        )
+                    )
+                }
             }
         }
     }
