@@ -8,6 +8,7 @@ import com.euthopiar.core.js.pluginContentId
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
@@ -29,6 +30,8 @@ object StreamsRepository {
     private var lastLoadedKey: String? = null
     private var lastLoadedHadImdb: Boolean = false
     private var lastLoadedHadTitle: Boolean = false
+    private var lastLoadedAtMs: Long = 0L
+    private const val CACHE_REUSE_MS = 5 * 60 * 1000L
 
     fun requestToken(
         type: String,
@@ -58,15 +61,27 @@ object StreamsRepository {
         val requestToken = requestToken(type, videoId, season, episode, title, year, imdbId)
         val currentState = _uiState.value
 
+        // Reuse the previous result only if it is still loading, or it finished recently
+        // and no source failed (timeout / server error). Otherwise load again so that
+        // sources that failed last time get another chance.
+        val cacheAgeMs = System.currentTimeMillis() - lastLoadedAtMs
+        val hadFailures = currentState.groups.any { it.error != null }
+        val loadInProgress = currentState.isAnyLoading && activeJob?.isActive == true
+        val finishedRecentlyWithoutFailures =
+            !currentState.isAnyLoading && cacheAgeMs < CACHE_REUSE_MS && !hadFailures
+        val cacheStillGood = loadInProgress || finishedRecentlyWithoutFailures
+
         if (!forceRefresh &&
             lastLoadedKey == requestToken &&
             currentState.allStreams.isNotEmpty() &&
             (imdbId == null || lastLoadedHadImdb) &&
-            (title == null || lastLoadedHadTitle)
+            (title == null || lastLoadedHadTitle) &&
+            cacheStillGood
         ) {
             return
         }
 
+        lastLoadedAtMs = System.currentTimeMillis()
         lastLoadedKey = requestToken
         lastLoadedHadImdb = !imdbId.isNullOrBlank()
         lastLoadedHadTitle = !title.isNullOrBlank()
@@ -274,7 +289,7 @@ object StreamsRepository {
             val addons = prepared.addons
 
             val totalTasks = scrapers.size + addons.size
-            val completions = Channel<StreamLoadCompletion>(capacity = Channel.BUFFERED)
+            val completions = Channel<StreamLoadCompletion>(capacity = Channel.UNLIMITED)
 
             val baseId = if (isLiveTv || isCustomId) cleanTmdbId else cleanTmdbId.substringBefore(':')
             val isTv = !isLiveTv && (normType == "series" || normType == "tv")
@@ -322,25 +337,44 @@ object StreamsRepository {
 
                 canonicalTmdbId = resolvedTmdbId
 
-                val canonicalImdbId = when {
-                    !imdbId.isNullOrBlank() && imdbId.startsWith("tt") -> imdbId
-                    baseId.startsWith("tt") -> baseId
-                    canonicalTmdbId.all { it.isDigit() } -> com.euthopiar.core.util.TmdbBridge.resolveImdbId(
-                        tmdbId = canonicalTmdbId,
-                        isTv = isTv
-                    )
-                    else -> null
+                // Run the independent metadata lookups at the same time (they used to run one after another)
+                val imdbLookup = async {
+                    when {
+                        !imdbId.isNullOrBlank() && imdbId.startsWith("tt") -> imdbId
+                        baseId.startsWith("tt") -> baseId
+                        canonicalTmdbId.all { it.isDigit() } -> try {
+                            com.euthopiar.core.util.TmdbBridge.resolveImdbId(
+                                tmdbId = canonicalTmdbId,
+                                isTv = isTv
+                            )
+                        } catch (e: kotlinx.coroutines.CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            null
+                        }
+                        else -> null
+                    }
                 }
-
-                cachedEnriched = com.euthopiar.core.util.TmdbBridge.getCachedEnrichedDetails(canonicalTmdbId, isTv = isTv)
-                if (cachedEnriched == null && (canonicalTmdbId.all { it.isDigit() } || canonicalTmdbId.startsWith("tt"))) {
-                    cachedEnriched = com.euthopiar.core.util.TmdbBridge.fetchEnrichedDetails(
-                        client = com.euthopiar.core.network.DohDns.metadataClient,
-                        tmdbId = canonicalTmdbId,
-                        isTv = isTv,
-                        providerName = "tmdb"
-                    )
+                val enrichedLookup = async {
+                    var enriched = com.euthopiar.core.util.TmdbBridge.getCachedEnrichedDetails(canonicalTmdbId, isTv = isTv)
+                    if (enriched == null && (canonicalTmdbId.all { it.isDigit() } || canonicalTmdbId.startsWith("tt"))) {
+                        enriched = try {
+                            com.euthopiar.core.util.TmdbBridge.fetchEnrichedDetails(
+                                client = com.euthopiar.core.network.DohDns.metadataClient,
+                                tmdbId = canonicalTmdbId,
+                                isTv = isTv,
+                                providerName = "tmdb"
+                            )
+                        } catch (e: kotlinx.coroutines.CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            null
+                        }
+                    }
+                    enriched
                 }
+                val canonicalImdbId: String? = imdbLookup.await()
+                cachedEnriched = enrichedLookup.await()
 
                 effectiveImdbId = canonicalImdbId?.takeIf { it.startsWith("tt") }
                     ?: cachedEnriched?.imdbId?.takeIf { it.startsWith("tt") }
@@ -419,6 +453,7 @@ object StreamsRepository {
                         } else if (tier == 2 && hasTier0Or1) {
                             delay(400L)
                         }
+                        val pluginStartedAtMs = System.currentTimeMillis()
                         val results = withTimeoutOrNull(120_000L) {
                             PluginRuntime.executePlugin(
                                 code = scraper.code,
@@ -445,6 +480,8 @@ object StreamsRepository {
                                 isOfficial = scraper.isOfficialEuthopiar
                             )
                         } ?: emptyList()
+                        val pluginFailed = results.isEmpty() &&
+                            PluginRuntime.lastFailureAtMs(scraper.id) >= pluginStartedAtMs
 
                         val streamItems = results.map { res ->
                             res.toStreamItem(
@@ -468,7 +505,7 @@ object StreamsRepository {
                                 addonId = addonId,
                                 addonName = scraper.name,
                                 streams = verifiedStreams,
-                                error = null
+                                error = if (pluginFailed) "Timed out" else null
                             )
                         )
                     } catch (t: Throwable) {
@@ -568,8 +605,12 @@ object StreamsRepository {
                             id = perAddonStreamId,
                             extraPathSegment = null
                         )
-                        val response = withTimeoutOrNull(20_000L) {
-                            com.euthopiar.core.js.network.httpRequestRaw("GET", url, emptyMap(), "", followRedirects = true)
+                        val response = fetchAddonResponse(url)
+                        // Only report real failures (no answer / server error), not "title not found"
+                        val addonFetchError: String? = when {
+                            response == null -> "Timed out"
+                            response.status == 429 || response.status >= 500 -> "HTTP ${response.status}"
+                            else -> null
                         }
                         val streamItems = if (response != null && response.status in 200..299 && response.body.isNotBlank()) {
                             StreamParser.parse(
@@ -611,7 +652,7 @@ object StreamsRepository {
                                 addonId = addonId,
                                 addonName = addon.displayTitle,
                                 streams = verifiedStreams,
-                                error = null
+                                error = addonFetchError
                             )
                         )
                     } catch (t: Throwable) {
@@ -635,6 +676,34 @@ object StreamsRepository {
                 }
             }
         }
+    }
+
+    /**
+     * Calls a Stremio addon's stream endpoint. If the first try times out or the server answers
+     * with an error that is worth retrying (HTTP 429 / 5xx), it tries one more time. Free addon
+     * hosts that were "asleep" usually answer on the second try.
+     */
+    private suspend fun fetchAddonResponse(url: String): com.euthopiar.core.js.network.RawHttpResponse? {
+        var last: com.euthopiar.core.js.network.RawHttpResponse? = null
+        for (attempt in 0..1) {
+            val timeoutMs = if (attempt == 0) 15_000L else 12_000L
+            val r = try {
+                withTimeoutOrNull(timeoutMs) {
+                    com.euthopiar.core.js.network.httpRequestRaw("GET", url, emptyMap(), "", followRedirects = true)
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                null
+            }
+            if (r != null) {
+                last = r
+                val retryable = r.status == 429 || r.status >= 500
+                if (!retryable) return r
+            }
+            if (attempt == 0) delay(600L)
+        }
+        return last
     }
 
     fun reload(
