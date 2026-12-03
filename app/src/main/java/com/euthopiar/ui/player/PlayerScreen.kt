@@ -118,6 +118,33 @@ fun PlayerScreen(
     // Portrait layout = 16:9 video frame on top + info/episodes panel below. Follows the real orientation.
     val isPortraitLayout = screenConfiguration.orientation == Configuration.ORIENTATION_PORTRAIT && !isInPip
 
+    // Extra info for the portrait panel (cast, director, synopsis). Uses the in-memory TMDB cache first.
+    var extraCast by remember(mediaId) { mutableStateOf<List<com.euthopiar.core.model.CastMember>>(emptyList()) }
+    var extraDirectors by remember(mediaId) { mutableStateOf<List<String>>(emptyList()) }
+    var extraSynopsis by remember(mediaId) { mutableStateOf<String?>(null) }
+    LaunchedEffect(mediaId, uiState.mediaType) {
+        val isTvType = uiState.mediaType == com.euthopiar.core.model.MediaType.TV_SERIES ||
+            uiState.mediaType == com.euthopiar.core.model.MediaType.ANIME
+        try {
+            val cached = com.euthopiar.core.util.TmdbBridge.getCachedEnrichedDetails(mediaId, isTvType)
+            if (cached != null) {
+                extraCast = cached.cast
+                extraDirectors = cached.directors
+                extraSynopsis = cached.synopsis
+            } else {
+                val detail = com.euthopiar.core.repository.ProviderRepository.Default
+                    .getDetails(mediaId, uiState.mediaType, provider)
+                extraCast = detail.cast
+                extraDirectors = detail.directors
+                extraSynopsis = detail.synopsis
+            }
+        } catch (e: kotlin.coroutines.cancellation.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Optional info only - ignore failures
+        }
+    }
+
     var showUnlockButton by remember { mutableStateOf(false) }
     var unlockDismissJob by remember { mutableStateOf<Job?>(null) }
     var showCastPickerSheet by remember { mutableStateOf(false) }
@@ -1098,7 +1125,9 @@ fun PlayerScreen(
                 genres = uiState.genres,
                 rating = uiState.rating,
                 contentRating = uiState.contentRating,
-                description = currentEpisodeItem?.description,
+                description = currentEpisodeItem?.description?.takeIf { it.isNotBlank() } ?: extraSynopsis,
+                cast = extraCast,
+                directors = extraDirectors,
                 episodes = uiState.availableEpisodes,
                 seasons = uiState.availableSeasons,
                 selectedSeason = uiState.selectedSeasonForSelector,
