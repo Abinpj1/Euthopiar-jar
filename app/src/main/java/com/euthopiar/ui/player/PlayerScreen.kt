@@ -780,21 +780,9 @@ fun PlayerScreen(
             if (isPortraitLayout) {
             PlayerPortraitTopBar(
                 visible = showHud,
-                speedLabel = "${uiState.playbackSpeed}x",
                 qualityLabel = if (uiState.selectedQuality.isAuto) "Auto" else uiState.selectedQuality.label,
-                isPipSupported = isPipSupported,
                 onBack = { handleBackNavigation() },
-                onSpeed = { viewModel.openSidePanel(PlayerSidePanelType.SPEED) },
                 onQuality = { viewModel.openSidePanel(PlayerSidePanelType.VIDEO_QUALITY) },
-                onEnterPip = {
-                    val mainAct = activity as? MainActivity
-                    if (mainAct != null) {
-                        mainAct.enterPipMode()
-                    } else {
-                        PipController.requestPip()
-                    }
-                },
-                onCast = { showCastPickerSheet = true },
                 onOverflow = { viewModel.openSidePanel(PlayerSidePanelType.SETTINGS) },
                 modifier = Modifier.align(Alignment.TopCenter)
             )
@@ -852,7 +840,7 @@ fun PlayerScreen(
                 isBuffering = uiState.isBuffering,
                 seekIntervalSeconds = uiState.seekIntervalSeconds,
                 isLiveStream = uiState.isLiveStream,
-                hasNextEpisode = isMultiEpisode && uiState.hasNextEpisode,
+                hasNextEpisode = !isPortraitLayout && isMultiEpisode && uiState.hasNextEpisode,
                 onNextEpisode = { viewModel.playNextEpisode() },
                 onTogglePlayPause = { viewModel.togglePlayPause() },
                 onSeekRelative = { deltaMs -> viewModel.seekRelative(deltaMs) },
@@ -863,7 +851,18 @@ fun PlayerScreen(
                 p2pPeers = uiState.p2pPeers,
                 p2pSeeds = uiState.p2pSeeds,
                 p2pDownloadSpeed = uiState.p2pDownloadSpeed,
-                modifier = Modifier.align(Alignment.Center)
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .then(
+                        if (isPortraitLayout) {
+                            Modifier.graphicsLayer {
+                                scaleX = 0.78f
+                                scaleY = 0.78f
+                            }
+                        } else {
+                            Modifier
+                        }
+                    )
             )
 
             // Layer 7.5: Standalone Centered 56 dp Glass Buffering Spinner (Section 3.3)

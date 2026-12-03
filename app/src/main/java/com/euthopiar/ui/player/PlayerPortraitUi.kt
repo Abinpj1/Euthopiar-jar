@@ -35,7 +35,6 @@ import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.PictureInPictureAlt
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material3.Icon
@@ -111,14 +110,9 @@ private fun PortraitPill(
 @Composable
 fun PlayerPortraitTopBar(
     visible: Boolean,
-    speedLabel: String,
     qualityLabel: String,
-    isPipSupported: Boolean,
     onBack: () -> Unit,
-    onSpeed: () -> Unit,
     onQuality: () -> Unit,
-    onEnterPip: () -> Unit,
-    onCast: () -> Unit,
     onOverflow: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -131,9 +125,8 @@ fun PlayerPortraitTopBar(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
                 .padding(horizontal = 8.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
             PortraitPill(
@@ -141,18 +134,13 @@ fun PlayerPortraitTopBar(
                 icon = Icons.Filled.KeyboardArrowDown,
                 onClick = onBack
             )
-            Spacer(modifier = Modifier.width(2.dp))
-            PortraitPill(contentDescription = "Playback speed", label = speedLabel, onClick = onSpeed)
-            PortraitPill(contentDescription = "Video quality", label = qualityLabel, onClick = onQuality)
-            if (isPipSupported) {
-                PortraitPill(
-                    contentDescription = "Picture in picture",
-                    icon = Icons.Filled.PictureInPictureAlt,
-                    onClick = onEnterPip
-                )
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                PortraitPill(contentDescription = "Video quality", label = qualityLabel, onClick = onQuality)
+                PortraitPill(contentDescription = "More", icon = Icons.Filled.MoreVert, onClick = onOverflow)
             }
-            PortraitPill(contentDescription = "Cast", icon = Icons.Filled.Cast, onClick = onCast)
-            PortraitPill(contentDescription = "More", icon = Icons.Filled.MoreVert, onClick = onOverflow)
         }
     }
 }
